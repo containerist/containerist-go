@@ -1,0 +1,3 @@
+CTN: place
+containers:
+  - "compose?name=world"

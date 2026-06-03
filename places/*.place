@@ -1,0 +1,4 @@
+CTN: place
+@args: page = {{1}}
+containers:
+  - page-display

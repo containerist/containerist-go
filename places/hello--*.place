@@ -1,0 +1,4 @@
+CTN: place
+@args: name = {{2}}
+containers:
+  - hello

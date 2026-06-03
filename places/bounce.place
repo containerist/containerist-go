@@ -1,0 +1,3 @@
+CTN: place
+containers:
+  - "redirect-to?to=/&status=302"

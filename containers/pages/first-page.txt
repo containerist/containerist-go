@@ -1,0 +1,12 @@
+CTN: standard
+title: Your first page
+---
+This is a page — a plain `.txt` file in `containers/pages/`.
+
+The catch-all stack `stacks/*.txt` and the `page-display` mod turn every
+such file into a live URL. Drop another `containers/pages/<slug>.txt`
+and it's served at `/<slug>`. No build, no database, no code.
+
+Explicit stacks still win: `stacks/hello--*.txt` beats `stacks/*.txt`
+by STACK-SPEC §4.3 priority (fewer wildcards first). Pages are the
+fallback, not a takeover.

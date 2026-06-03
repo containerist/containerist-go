@@ -1,0 +1,25 @@
+#!/bin/bash
+# Regenerate wire for every binary, then compile them.
+#
+# One command, one step for the developer: drop a mod in modules/<ns>/,
+# run ./build, and every binary now registers it.
+#
+# For CI-style drift detection (no writes):
+#   go run ./cmd/wire-gen -out cmd/ctnr/wire.go  -modules ./modules -pkg main -import-prefix containerist/modules -check
+#   go run ./cmd/wire-gen -out cmd/ctnrd/wire.go -modules ./modules -pkg main -import-prefix containerist/modules -check
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+echo "[wire-gen]  scanning ./modules"
+go generate ./...
+
+echo "[go build]  compiling ./cmd/ctnr"
+go build -trimpath -o ctnr ./cmd/ctnr
+
+echo "[go build]  compiling ./cmd/ctnrd"
+go build -trimpath -o ctnrd ./cmd/ctnrd
+
+echo "done.  try:"
+echo "  ./ctnr hello name=world    # CLI: one mod to stdout"
+echo "  ./ctnrd                    # HTTP daemon on :8080"

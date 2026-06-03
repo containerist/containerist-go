@@ -1,0 +1,10 @@
+# macOS directory metadata — noise for any LLM or tool that lists files.
+.DS_Store
+
+# Built binaries from cmd/. Produced by `go build -o <name> ./cmd/<name>`.
+# A developer who wants a persistent binary should `go install` instead.
+/ctnr
+/ctnrd
+
+# Claude Code session / local config
+.claude/

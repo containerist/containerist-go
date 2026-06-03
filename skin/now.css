@@ -1,0 +1,17 @@
+aside.now {
+  font-size: 0.85em;
+  color: #888;
+  border: 1px dashed #bbb;
+  padding: 0.4rem 1rem;
+  background: #fff;
+  border-radius: 3px;
+}
+
+aside.now p {
+  margin: 0;
+}
+
+aside.now strong {
+  color: olive;
+  font-weight: 600;
+}
