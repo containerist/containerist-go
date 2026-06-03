@@ -1,0 +1,598 @@
+// Screen rendering for the on-rook "cartridge tower" — the flasher-bare
+// surface. Everything specific to that screen lives here; the rest of
+// the package (fb.go) is the generic CTN→PNG renderer.
+//
+// It draws ONE block type, `screen-systems`, emitted by the flasher
+// ScreenSystems mod. That block is the contract between the mod (which
+// fetches keymaker data) and this renderer. Schema:
+//
+//	selected        string   focused floor id: "home" | <system name> |
+//	                         "os" | "os:connect" | "os:wifi" | "os:clone"
+//	focus           string   "left" (tower) | "right" (panel)
+//	panelIndex      int      selected item index within the right panel
+//	name            string   cartridge name → GAMES header label
+//	connected       flag     upstream Wi-Fi joined
+//	ssid            string   upstream Wi-Fi SSID
+//	hotspotActive   flag     the rook's own AP is up
+//	hotspotSsid     string   the AP SSID (RooK-XXXX)
+//	hotspotClients  int      devices associated to the AP
+//	systems[]       {system, filecount}  GAMES group floors
+//	osItems[]       {id, label}          SYSTEM group sub-items
+//	games[]         {name}     right panel when a system is selected
+//	networks[]      {ssid}     right panel when "os:wifi" is selected
+//	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
+//	osName / osSummary                     SYSTEM-root info panel ("os")
+//
+// Keep these names in sync with modules/flasher/screen-systems.go (the
+// producer); a mismatch fails silently — the field just reads empty.
+package fb
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
+	"strings"
+
+	qrcode "github.com/skip2/go-qrcode"
+
+	"containerist"
+)
+
+// The screen tower is a two-group accordion (GAMES + SYSTEM) drawn as a
+// fixed-height stack of layers. These describe one layer each.
+const (
+	towerHeight = 7 // the tower is always this many layers tall
+	gamesWindow = 5 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
+)
+
+const (
+	kHeader = iota // a group header: GAMES (label) or SYSTEM (selectable)
+	kItem          // a selectable floor (a game system or an OS sub-item)
+	kMore          // a "+N more" scroll indicator
+	kEmpty         // an empty, unselectable filler floor
+)
+
+// towerFloor is one navigable floor's identity + display label.
+type towerFloor struct{ ID, Label string }
+
+// towerRow is one rendered layer of the tower.
+type towerRow struct {
+	kind             int
+	label            string
+	active           bool // the selected floor (bright yellow)
+	open             bool // active group's header (dark yellow) vs collapsed tab (grey)
+	hint             int  // collapsed-tab chevron: -1 opens above, +1 opens below
+	moreDir, moreCnt int
+}
+
+// winSlot is one visible slot of a windowed list: either an item (by
+// index) or a "+N more" indicator at a clipped edge.
+type winSlot struct {
+	index   int // item index, or -1 for a "+N more" indicator
+	moreDir int // -1 = more above, +1 = more below
+	moreCnt int
+}
+
+// windowList computes the visible slots for an n-item list with the
+// selection at sel, shown through a fixed window of `win` slots: all
+// items when they fit, otherwise a window centred on the selection with
+// "+N more" indicators at the clipped edge(s). Shared by the tower
+// (game systems) and the right panel (games / Wi-Fi) so they scroll
+// identically.
+func windowList(n, sel, win int) []winSlot {
+	if win < 1 {
+		win = 1
+	}
+	var out []winSlot
+	if n <= win {
+		for i := 0; i < n; i++ {
+			out = append(out, winSlot{index: i})
+		}
+		return out
+	}
+	if sel < 0 {
+		sel = 0
+	}
+	if sel > n-1 {
+		sel = n - 1
+	}
+	center := win / 2
+	switch {
+	case sel <= center: // near top: items, then ▼
+		for i := 0; i < win-1; i++ {
+			out = append(out, winSlot{index: i})
+		}
+		out = append(out, winSlot{index: -1, moreDir: 1, moreCnt: n - (win - 1)})
+	case sel >= n-1-center: // near bottom: ▲, then items
+		out = append(out, winSlot{index: -1, moreDir: -1, moreCnt: n - (win - 1)})
+		for i := n - (win - 1); i < n; i++ {
+			out = append(out, winSlot{index: i})
+		}
+	default: // middle: ▲, items centred on the selection, ▼
+		mid := win - 2
+		s0 := sel - (mid-1)/2
+		out = append(out, winSlot{index: -1, moreDir: -1, moreCnt: s0})
+		for i := s0; i < s0+mid; i++ {
+			out = append(out, winSlot{index: i})
+		}
+		out = append(out, winSlot{index: -1, moreDir: 1, moreCnt: n - (s0 + mid)})
+	}
+	return out
+}
+
+// drawTri draws a small filled triangle centred at cx (dir: -1 up, +1 down).
+func (r *Renderer) drawTri(img *image.RGBA, cx, y, dir int, c color.Color) {
+	for i := 0; i < 4; i++ {
+		hw := 3 - i // down: widest at top
+		if dir < 0 {
+			hw = i // up: widest at bottom
+		}
+		draw.Draw(img, image.Rect(cx-hw, y+i, cx+hw+1, y+i+1), &image.Uniform{c}, image.Point{}, draw.Src)
+	}
+}
+
+// buildTowerRows computes the fixed-height (towerHeight) accordion layers
+// for the screen, given the selection and the two groups' floors. Pure —
+// no drawing — so it is unit-tested (fb_test.go). The OS group is the
+// "os" root floor (the SYSTEM landing) plus the "os:"-prefixed osItems.
+//
+// GAMES expanded: GAMES header, the systems in a fixed gamesWindow-slot
+// window (scrolling when long, empty-padded when short), then the
+// collapsed SYSTEM tab pinned at the bottom. SYSTEM expanded: collapsed
+// GAMES tab on top, the (selectable) SYSTEM header, its sub-items, then
+// empty floors to the fixed height.
+func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) []towerRow {
+	// Home (the seam): the cartridge is shut — GAMES tab on top, SYSTEM tab
+	// at the bottom, an empty face between (the explore prompt is drawn
+	// over it). ↑ opens GAMES, ↓ opens SYSTEM.
+	if selected == "home" {
+		rows := []towerRow{{kind: kHeader, label: gamesLabel, hint: -1}}
+		for len(rows) < towerHeight-1 {
+			rows = append(rows, towerRow{kind: kEmpty})
+		}
+		return append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1})
+	}
+
+	osMode := selected == "os" || strings.HasPrefix(selected, "os:")
+	var rows []towerRow
+	if !osMode {
+		rows = append(rows, towerRow{kind: kHeader, label: gamesLabel, open: true})
+
+		n := len(systems)
+		sel := 0
+		for i, s := range systems {
+			if s.ID == selected {
+				sel = i
+				break
+			}
+		}
+		sysRow := func(i int) towerRow {
+			return towerRow{kind: kItem, label: strings.ToUpper(systems[i].Label), active: systems[i].ID == selected}
+		}
+		win := make([]towerRow, 0, gamesWindow)
+		for _, sl := range windowList(n, sel, gamesWindow) {
+			if sl.index < 0 {
+				win = append(win, towerRow{kind: kMore, moreDir: sl.moreDir, moreCnt: sl.moreCnt})
+			} else {
+				win = append(win, sysRow(sl.index))
+			}
+		}
+		for len(win) < gamesWindow { // short cartridge → empty slots
+			win = append(win, towerRow{kind: kEmpty})
+		}
+		rows = append(rows, win...)
+		// Scent: SYSTEM is the bottom floor so it's discoverable from here
+		// (↓ passes through home — the closed cartridge — on the way).
+		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1})
+	} else {
+		// Scent: GAMES stays the top floor (↑ passes through home).
+		rows = append(rows, towerRow{kind: kHeader, label: gamesLabel, hint: -1})
+		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", open: true, active: selected == "os"})
+		for _, it := range osItems {
+			rows = append(rows, towerRow{kind: kItem, label: strings.ToUpper(it.Label), active: it.ID == selected})
+		}
+		for len(rows) < towerHeight {
+			rows = append(rows, towerRow{kind: kEmpty})
+		}
+	}
+	return rows
+}
+
+// drawScreenSystems renders the "cartridge tower" screen: systems as
+// stacked floors of the cartridge (selected one highlighted) on the
+// left, and the selected system's games in a side panel on the right.
+func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top int) int {
+	f, _ := b.Fields.(map[string]any)
+	selected := readStringField(b.Fields, "selected")
+	// Focus: "left" = the tower, "right" = the panel list. panelIndex is
+	// the selected item within the right panel.
+	focusRight := readStringField(b.Fields, "focus") == "right"
+	panelIndex := readIntField(b.Fields, "panelIndex")
+	// A laptop counts as connected via an active flasher-rich browser or an
+	// associated AP station. Used by the footer and the home panel.
+	connected := readStringField(b.Fields, "clientConnected") != "" || readIntField(b.Fields, "hotspotClients") > 0
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
+
+	asSlice := func(v any) []any { s, _ := v.([]any); return s }
+	mstr := func(v any, k string) string {
+		m, _ := v.(map[string]any)
+		s, _ := m[k].(string)
+		return s
+	}
+	strSlice := func(arr []any, key string) []string {
+		out := make([]string, 0, len(arr))
+		for _, v := range arr {
+			out = append(out, mstr(v, key))
+		}
+		return out
+	}
+	fill := func(x0, y0, x1, y1 int, c color.Color) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
+	}
+	lhline := func(x0, x1, yy int, c color.Color) { fill(x0, yy, x1, yy+1, c) }
+
+	// ── left: the cartridge as an isometric tower ──────────────────
+	// Front rectangle + a right-side plane sheared up-right 2:1 (depth) +
+	// a top face (roof). Drawn top-anchored from a fixed roof so the GAMES
+	// header stays put across an accordion switch. See cartridge.svg.
+	tx, tw := 20, 150
+	floorH := 30
+	depth := 34 // side-face depth; rise = depth/2 (the 2:1 shear)
+	fr := tx + tw
+
+	selSide := color.RGBA{0xae, 0x95, 0x00, 0xff}    // selected item's shaded side
+	darkSide := color.RGBA{0x06, 0x06, 0x08, 0xff}   // shaded side of a dark floor
+	panelFront := color.RGBA{0x18, 0x18, 0x1e, 0xff} // collapsed-tab front
+	panelSide := color.RGBA{0x10, 0x10, 0x14, 0xff}  // collapsed-tab shaded side
+	panelTopC := color.RGBA{0x24, 0x24, 0x2c, 0xff}  // roof (lit top)
+	hdrFront := color.RGBA{0xae, 0x95, 0x00, 0xff}   // active group header front (dark yellow)
+	hdrSide := color.RGBA{0x6e, 0x5e, 0x00, 0xff}    // its shaded side
+
+	// The tower layers (pure layout logic, unit-tested in fb_test.go).
+	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
+	if gamesLabel == "" {
+		gamesLabel = "GAMES"
+	}
+	var systems []towerFloor
+	for _, s := range asSlice(f["systems"]) {
+		name := mstr(s, "system")
+		systems = append(systems, towerFloor{ID: name, Label: name})
+	}
+	var osItems []towerFloor
+	for _, it := range asSlice(f["osItems"]) {
+		osItems = append(osItems, towerFloor{ID: mstr(it, "id"), Label: mstr(it, "label")})
+	}
+	rows := buildTowerRows(selected, gamesLabel, systems, osItems)
+
+	// Vertically centre the tower in the screen. Its visual extent runs
+	// from the roof's top (depth/2 above the front) to the front bottom;
+	// centring that bounding box sits the front a touch low, balancing the
+	// roof's weight up top.
+	boundingH := len(rows)*floorH + depth/2
+	towerTop := (r.Height-boundingH)/2 + depth/2
+	towerBot := towerTop + len(rows)*floorH
+
+	// sideBand fills the right-side parallelogram for a front band [yA,yB).
+	sideBand := func(yA, yB int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			fill(fr+i, yA-s, fr+i+1, yB-s, c)
+		}
+	}
+	// diagFrom draws a 2px receding edge/groove up-right (2:1) from (x,y).
+	diagFrom := func(x, y int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			fill(x+i, y-s, x+i+1, y-s+2, c)
+		}
+	}
+	// roof fills the top face: the front-top edge sheared up-right.
+	roof := func(y int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			fill(tx+i, y-s, fr+i, y-s+2, c)
+		}
+	}
+	tri := func(cx, y, dir int, c color.Color) { r.drawTri(img, cx, y, dir, c) }
+
+	rowSide := func(rw towerRow) color.Color {
+		switch {
+		case rw.active && focusRight:
+			return hdrSide // parked selection (focus is in the panel)
+		case rw.active:
+			return selSide
+		case rw.kind == kHeader && rw.open:
+			return hdrSide
+		case rw.kind == kHeader:
+			return panelSide
+		default:
+			return darkSide
+		}
+	}
+
+	// right-side faces first (so the front edges sit on top of them)
+	for j, rw := range rows {
+		y0 := towerTop + j*floorH
+		sideBand(y0, y0+floorH, rowSide(rw))
+	}
+	roof(towerTop, panelTopC)
+
+	// fronts: each row's face + groove, then its content.
+	for j, rw := range rows {
+		y0 := towerTop + j*floorH
+		var front, txt color.Color
+		switch {
+		case rw.active && focusRight:
+			front, txt = hdrFront, r.OnAccent // parked: dimmed to the group-header dark yellow
+		case rw.active:
+			front, txt = r.Accent, r.OnAccent // selected: bright yellow, black text
+		case rw.kind == kHeader && rw.open:
+			front, txt = hdrFront, r.OnAccent // active group header: dark yellow, black text
+		case rw.kind == kHeader:
+			front, txt = panelFront, muted // collapsed tab: grey
+		default:
+			front, txt = r.Background, r.Foreground // idle item / empty / "+N more"
+		}
+		fill(tx, y0, fr, y0+floorH, front)
+		fill(tx, y0, fr, y0+2, line) // groove on the front
+		diagFrom(fr, y0, line)       // groove receding onto the side
+
+		switch rw.kind {
+		case kEmpty:
+			// an empty cartridge slot — groove only, no content.
+		case kMore:
+			tri(tx+20, y0+12, rw.moreDir, muted)
+			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
+		case kHeader:
+			// group headers use the large font: its wider letter tracking
+			// reads better than the squeezed normal font.
+			r.drawTextLarge(img, rw.label, tx+14, y0+21, txt)
+			if rw.active {
+				r.drawText(img, ">", fr-16, y0+20, txt)
+				r.drawText(img, ">", fr-15, y0+20, txt)
+			} else if rw.hint != 0 { // collapsed tab → which way it opens
+				tri(fr-22, y0+13, rw.hint, muted)
+			}
+		case kItem:
+			r.drawText(img, rw.label, tx+14, y0+20, txt)
+			if rw.active {
+				r.drawText(img, ">", fr-16, y0+20, txt)
+				r.drawText(img, ">", fr-15, y0+20, txt) // faux-bold chevron
+			}
+		}
+	}
+
+	// outline: front rectangle + receding edges + roof back edges
+	lhline(tx, fr, towerTop, line)
+	lhline(tx, fr, towerBot, line)
+	fill(tx, towerTop, tx+1, towerBot, line)
+	fill(fr-1, towerTop, fr, towerBot, line)
+	diagFrom(fr, towerTop, line)
+	diagFrom(fr, towerBot-1, line)
+	diagFrom(tx, towerTop, line)
+	lhline(tx+depth, fr+depth, towerTop-depth/2, line) // roof back edge
+	fill(fr+depth, towerTop-depth/2, fr+depth+1, towerBot-depth/2, line)
+
+	// Home: the explore prompt on the cartridge's (empty) face.
+	if selected == "home" {
+		lines := []string{"press up/down", "to explore", "cartridge"}
+		midY := (towerTop + floorH + towerBot - floorH) / 2 // centre of the empty middle
+		lineH := 20
+		startY := midY - lineH + 4
+		cx := (tx + fr) / 2
+		for i, ln := range lines {
+			r.drawText(img, ln, cx-len(ln)*7/2, startY+i*lineH, muted)
+		}
+	}
+
+	// Connection status pinned to the bottom. The rook is single-radio, so
+	// it's either on an upstream network OR serving its own hotspot. A
+	// laptop counts as connected either via the AP's associated-station
+	// count (hotspotClients, real on hardware) or via an active flasher-rich
+	// browser (clientConnected, tracked by flasher-server's heartbeat):
+	//   upstream joined      → "Wi-Fi: <ssid>"                 (active)
+	//   hotspot + a laptop   → "Hotspot: <ssid> (N connected)"
+	//                          / "<ssid> (connected)"          (active)
+	//   hotspot, nobody      → "Hotspot: <ssid> (waiting)"     (muted)
+	//   neither              → "Wi-Fi: not connected"          (muted)
+	{
+		wy := r.Height - 12
+		upSSID := readStringField(b.Fields, "ssid")
+		upConnected := readStringField(b.Fields, "connected") != ""
+		hsActive := readStringField(b.Fields, "hotspotActive") != ""
+		hsSSID := readStringField(b.Fields, "hotspotSsid")
+		hsClients := readIntField(b.Fields, "hotspotClients")
+		clientConnected := readStringField(b.Fields, "clientConnected") != ""
+
+		label, val := "Wi-Fi:", "not connected"
+		var valColor color.Color = muted
+		switch {
+		case upConnected && upSSID != "":
+			val, valColor = upSSID, r.Accent
+		case hsActive && (clientConnected || hsClients > 0):
+			label, valColor = "Hotspot:", r.Accent
+			if hsClients > 0 {
+				val = fmt.Sprintf("%s (%d connected)", hsSSID, hsClients)
+			} else {
+				val = hsSSID + " (connected)"
+			}
+		case hsActive:
+			label = "Hotspot:"
+			val = hsSSID + " (waiting)"
+		}
+		r.drawText(img, label, tx, wy, muted)
+		r.drawText(img, val, tx+(len(label)+1)*7, wy, valColor)
+	}
+
+	// ── right: panel for the selected floor ────────────────────────
+	// Anchored high (just under the title breadcrumb), independent of the
+	// now-centred tower, so the list keeps its full odd row count (a
+	// scrolled selection always sits dead-centre — see drawPanelList).
+	px := 244
+	panelTop := top - 12
+	switch {
+	case selected == "os":
+		r.drawSystemPanel(img, b, px, panelTop, muted, line)
+	case selected == "home" && connected:
+		// A laptop is already connected — the join QR has done its job;
+		// just confirm it (minimal). The explicit "Hotspot connect" floor
+		// still always shows the full join screen.
+		r.drawConnectedPanel(img, b, px, panelTop, muted, line)
+	case selected == "home", selected == "os:connect":
+		r.drawConnectPanel(img, b, px, panelTop, muted, line)
+	case selected == "os:clone":
+		r.drawClonePanel(img, b, px, panelTop, muted, line)
+	case selected == "os:wifi":
+		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line)
+	default: // a game system
+		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line)
+	}
+	return r.Height
+}
+
+// drawPanelList renders a right-panel list (games, Wi-Fi networks) with
+// the same windowed-scroll pattern as the tower: a fixed visible window
+// centred on the selection with "+N more" indicators at clipped edges.
+// The selected item is yellow when the panel has focus; every selectable
+// item is otherwise violet.
+func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+
+	top := panelTop + 44
+	if len(items) == 0 {
+		r.drawText(img, "(empty)", px, top, muted)
+		return
+	}
+	const rowH = 22
+	win := (r.Height - 12 - top) / rowH
+	if win < 1 {
+		win = 1
+	}
+	if win > 1 && win%2 == 0 {
+		win-- // odd window → a scrolled selection always sits dead-centre
+	}
+	y := top
+	for _, sl := range windowList(len(items), sel, win) {
+		if sl.index < 0 { // "+N more" indicator
+			r.drawTri(img, px+4, y-7, sl.moreDir, muted)
+			r.drawText(img, fmt.Sprintf("+%d more", sl.moreCnt), px+16, y, muted)
+			y += rowH
+			continue
+		}
+		c := r.Secondary // violet: selectable but not selected
+		if focused && sl.index == sel {
+			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
+		}
+		r.drawText(img, items[sl.index], px, y, c)
+		hline(img, px, r.Width-12, y+9, line)
+		y += rowH
+	}
+}
+
+// drawSystemPanel renders the SYSTEM landing view: what the OS is and a
+// quick summary of the cartridge. Shown when the SYSTEM header itself is
+// selected (before drilling into a sub-item).
+func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, "SYSTEM", px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+
+	y := panelTop + 46
+	osName := readStringField(b.Fields, "osName")
+	if osName == "" {
+		osName = "RetroPie"
+	}
+	r.drawText(img, "OS:", px, y, muted)
+	r.drawText(img, osName, px+4*7, y, r.Foreground)
+	y += 24
+
+	summary := readStringField(b.Fields, "osSummary")
+	if summary != "" {
+		r.drawText(img, summary, px, y, r.Secondary)
+	}
+}
+
+// drawClonePanel renders the "Clone cartridge" view: the X-Copy-style
+// clone action. Informational for now — there's no clone flow wired yet.
+func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, "CLONE CARTRIDGE", px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+	y := panelTop + 46
+	r.drawText(img, "Clone this cartridge onto", px, y, r.Foreground)
+	y += 18
+	r.drawText(img, "a blank RooK cartridge.", px, y, r.Foreground)
+	y += 28
+	r.drawText(img, "(not available yet)", px, y, muted)
+}
+
+// drawConnectedPanel is the home panel once a laptop is connected: a
+// minimal confirmation, since the join SSID/QR have done their job. The
+// URL stays as a reference (e.g. for adding another device).
+func (r *Renderer) drawConnectedPanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, "CONNECTED", px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+	y := panelTop + 50
+	r.drawText(img, "A laptop is connected.", px, y, r.Foreground)
+	y += 26
+	if url := readStringField(b.Fields, "connectUrl"); url != "" {
+		r.drawText(img, url, px, y, r.Accent)
+	}
+}
+
+// drawConnectPanel renders the settings/connect view in the right panel:
+// the rook's hotspot SSID to join, the URL to point a browser at, and a
+// Wi-Fi-join QR a phone can scan. Shown when the "OS: RETROPIE" base is
+// the selection.
+func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+	ssid := readStringField(b.Fields, "connectSsid")
+	url := readStringField(b.Fields, "connectUrl")
+	qr := readStringField(b.Fields, "connectQr")
+
+	r.drawTextLarge(img, "HOTSPOT CONNECT", px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+
+	y := panelTop + 44
+	// label + value pairs.
+	pair := func(label, value string, valueColor color.Color) {
+		r.drawText(img, label, px, y, muted)
+		y += 13
+		if value == "" {
+			value = "—"
+		}
+		r.drawText(img, value, px, y, valueColor)
+		y += 22
+	}
+	pair("JOIN WI-FI", ssid, r.Foreground)
+	pair("THEN BROWSE TO", url, r.Accent)
+
+	// Wi-Fi-join QR, centred in the remaining panel width.
+	if qr != "" {
+		size := 116
+		qx := px + (r.Width-12-px-size)/2
+		r.drawQR(img, qr, qx, y+2, size)
+		r.drawText(img, "scan to join Wi-Fi", px, y+size+18, muted)
+	}
+}
+
+// hline is a package-level helper mirroring the closure in
+// drawScreenSystems, for use from sibling draw methods.
+func hline(img *image.RGBA, x0, x1, y int, c color.Color) {
+	draw.Draw(img, image.Rect(x0, y, x1, y+1), &image.Uniform{c}, image.Point{}, draw.Src)
+}
+
+// drawQR renders a QR code for payload at (x,y), scaled to ~size px
+// square (white modules + quiet zone, so it reads on a dark panel).
+func (r *Renderer) drawQR(img *image.RGBA, payload string, x, y, size int) {
+	if payload == "" {
+		return
+	}
+	q, err := qrcode.New(payload, qrcode.Medium)
+	if err != nil {
+		return
+	}
+	qi := q.Image(size)
+	bnds := qi.Bounds()
+	draw.Draw(img, image.Rect(x, y, x+bnds.Dx(), y+bnds.Dy()), qi, bnds.Min, draw.Src)
+}
