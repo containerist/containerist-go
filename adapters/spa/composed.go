@@ -46,7 +46,7 @@ func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts [
 	// is discarded — the follow-up GET re-renders the page. Programmatic
 	// and XHR callers send no `_return` and receive the CTN verbatim, so
 	// the realm-neutral wire contract is unchanged for them.
-	if ret, _ := args["_return"].(string); r.Method == http.MethodPost && ret != "" {
+	if ret, _ := args["_return"].(string); r.Method == http.MethodPost && isSafeReturnPath(ret) {
 		payload, _ := common.ApplySessionMutations(st.payload, nil, extractFlash(resp.Body), st.drained)
 		_ = common.WriteSessionCookie(w, payload, a.SecureCookies, a.SessionTTL)
 		w.Header().Set("Location", ret)
@@ -58,6 +58,25 @@ func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts [
 	// The raw renderer labels its output text/plain; on the SPA wire it
 	// is CTN. Re-label so the client's content-type expectations hold.
 	writeCTN(w, resp.Status, "text/ctn; charset=utf-8", resp.Body)
+}
+
+// isSafeReturnPath reports whether s is a safe same-origin redirect target.
+// Accepts a relative path beginning with "/" but rejects protocol-relative
+// URLs ("//host/...") and absolute URLs ("scheme://..."), which could redirect
+// users off-origin (open redirect).
+func isSafeReturnPath(s string) bool {
+	if len(s) == 0 || s[0] != '/' {
+		return false
+	}
+	if len(s) > 1 && s[1] == '/' {
+		return false // protocol-relative //host/path
+	}
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] == ':' && s[i+1] == '/' && s[i+2] == '/' {
+			return false // absolute URL with scheme
+		}
+	}
+	return true
 }
 
 // extractFlash pulls CTN: flash blocks out of a mod's output and converts

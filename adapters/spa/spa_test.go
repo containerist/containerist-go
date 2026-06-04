@@ -5,6 +5,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -339,5 +340,26 @@ func TestContainer_POST_NoReturn_VerbatimCTN(t *testing.T) {
 	}
 	if blocks := containerist.ParseCTN(w.Body.String()); len(blocks) != 1 || blocks[0].Type != "flash" {
 		t.Errorf("expected verbatim flash CTN; got:\n%s", w.Body.String())
+	}
+}
+
+// _return values that are not same-origin relative paths must NOT be honored:
+// the adapter falls through to verbatim CTN rather than redirecting off-origin.
+func TestContainer_POST_OffOriginReturn_Ignored(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("delete-thing", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: flash\nkey: notice\nmsg: Deleted.\n---\n"
+		})
+	})
+
+	for _, bad := range []string{"https://evil.example/steal", "//evil.example/steal", "http://evil.example", ""} {
+		body := strings.NewReader("_return=" + url.QueryEscape(bad) + "&id=7")
+		req := httptest.NewRequest("POST", "/delete-thing.ctn", body)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, req)
+		if w.Code == http.StatusSeeOther {
+			t.Errorf("_return=%q must not trigger a 303; got %d", bad, w.Code)
+		}
 	}
 }
