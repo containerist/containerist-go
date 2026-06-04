@@ -2,6 +2,9 @@ package spa
 
 import (
 	"net/http"
+
+	"containerist"
+	"containerist/adapters/common"
 )
 
 // serveContainer handles GET/POST /api/{name}.ctn.
@@ -15,6 +18,14 @@ import (
 // plus fresh content blocks — is relayed verbatim; the floater
 // interprets it client-side. The raw renderer runs no act dispatch, so
 // only the sliding-window session cookie is persisted.
+//
+// Exception: a form POST carrying a hidden _return field opts into
+// Post-Redirect-Get (no-JS browser path). The adapter stashes the
+// mod's CTN: flash blocks in the session and 303s to _return. The
+// refreshed-content CTN is discarded — the follow-up GET re-renders
+// the page. Programmatic/XHR callers send no _return and keep
+// receiving verbatim CTN, so the realm-neutral wire contract is
+// unchanged for them.
 func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts []string) {
 	if len(parts) == 0 {
 		http.NotFound(w, r)
@@ -22,15 +33,51 @@ func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts [
 	}
 	name := parts[len(parts)-1]
 
-	args, sess := a.prepareRequest(r)
+	args, st := a.prepareRequest(r)
 	resp := a.Raw.RenderContainer(a.Core, name, args)
 	if isContainerNotFound(resp.Body) {
 		http.NotFound(w, r)
 		return
 	}
 
-	a.persistSession(w, sess)
+	// No-JS browser PRG (opt-in). A form POST carrying a hidden `_return`
+	// field gets Post-Redirect-Get: stash the mod's CTN: flash blocks in
+	// the session, then 303 to the return URL. The refreshed-content CTN
+	// is discarded — the follow-up GET re-renders the page. Programmatic
+	// and XHR callers send no `_return` and receive the CTN verbatim, so
+	// the realm-neutral wire contract is unchanged for them.
+	if ret, _ := args["_return"].(string); r.Method == http.MethodPost && ret != "" {
+		payload, _ := common.ApplySessionMutations(st.payload, nil, extractFlash(resp.Body), st.drained)
+		_ = common.WriteSessionCookie(w, payload, a.SecureCookies, a.SessionTTL)
+		w.Header().Set("Location", ret)
+		w.WriteHeader(http.StatusSeeOther)
+		return
+	}
+
+	a.persistSession(w, st)
 	// The raw renderer labels its output text/plain; on the SPA wire it
 	// is CTN. Re-label so the client's content-type expectations hold.
 	writeCTN(w, resp.Status, "text/ctn; charset=utf-8", resp.Body)
+}
+
+// extractFlash pulls CTN: flash blocks out of a mod's output and converts
+// them to session FlashEntry values for stashing during PRG.
+func extractFlash(ctn string) []common.FlashEntry {
+	var out []common.FlashEntry
+	for _, b := range containerist.ParseCTN(ctn) {
+		if b.Type != "flash" {
+			continue
+		}
+		m, ok := b.Fields.(map[string]any)
+		if !ok {
+			continue
+		}
+		key, _ := m["key"].(string)
+		if key == "" {
+			continue
+		}
+		msg, _ := m["msg"].(string)
+		out = append(out, common.FlashEntry{Key: key, Msg: msg})
+	}
+	return out
 }

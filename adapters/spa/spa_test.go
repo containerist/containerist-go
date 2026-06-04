@@ -289,3 +289,55 @@ func TestSession_BearerReachesMod(t *testing.T) {
 		t.Errorf("bearer arg = %v, want tok789", seen)
 	}
 }
+
+// A no-JS browser form POST carrying a hidden _return field opts into
+// PRG: the mod runs, its CTN: flash is stashed in the session, and the
+// adapter 303s to _return. The refreshed-content CTN is discarded.
+func TestContainer_POST_NoJSFormPRG(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("delete-thing", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: flash\nkey: notice\nmsg: Deleted.\n---\n" +
+				"CTN: thing-list\nhasThings: 0\n---\n"
+		})
+	})
+
+	body := strings.NewReader("_return=%2Fthings&id=7")
+	req := httptest.NewRequest("POST", "/delete-thing.ctn", body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("no-JS form POST must 303; got %d, body:\n%s", w.Code, w.Body.String())
+	}
+	if loc := w.Header().Get("Location"); loc != "/things" {
+		t.Errorf("expected Location /things, got %q", loc)
+	}
+	if len(w.Result().Cookies()) == 0 {
+		t.Errorf("expected a session cookie carrying the stashed flash")
+	}
+}
+
+// Without _return (the programmatic / rich / curl path) the same POST
+// returns the mod's CTN verbatim — no 303. Regression guard for the
+// existing P2 behavior.
+func TestContainer_POST_NoReturn_VerbatimCTN(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("delete-thing", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: flash\nkey: notice\nmsg: Deleted.\n---\n"
+		})
+	})
+
+	body := strings.NewReader("id=7")
+	req := httptest.NewRequest("POST", "/delete-thing.ctn", body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, req)
+
+	if w.Code == http.StatusSeeOther {
+		t.Fatalf("a POST without _return must not 303")
+	}
+	if blocks := containerist.ParseCTN(w.Body.String()); len(blocks) != 1 || blocks[0].Type != "flash" {
+		t.Errorf("expected verbatim flash CTN; got:\n%s", w.Body.String())
+	}
+}
