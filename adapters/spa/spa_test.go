@@ -363,3 +363,115 @@ func TestContainer_POST_OffOriginReturn_Ignored(t *testing.T) {
 		}
 	}
 }
+
+// _return is a reserved wire arg (WIRE-SPEC §6): the adapter consumes it
+// and it must never reach the mod — including a schema-less mod, which
+// otherwise receives args unfiltered (Core.Ctn only filters when a
+// schema is registered).
+func TestContainer_POST_ReturnNotForwardedToMod(t *testing.T) {
+	var seen map[string]any
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("delete-thing", func(_ *containerist.Core, args map[string]any) string {
+			seen = args
+			return "CTN: flash\nkey: notice\nmsg: Deleted.\n---\n"
+		})
+	})
+
+	body := strings.NewReader("_return=%2Fthings&id=7")
+	req := httptest.NewRequest("POST", "/delete-thing.ctn", body)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, req)
+
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("PRG must still fire after the arg is consumed; got %d", w.Code)
+	}
+	if _, ok := seen["_return"]; ok {
+		t.Errorf("_return must not be forwarded to the mod; mod saw args %v", seen)
+	}
+	if seen["id"] != "7" {
+		t.Errorf("ordinary args must still reach the mod; mod saw args %v", seen)
+	}
+}
+
+// The 404 promotion is deliberately narrow (WIRE-SPEC §9.2): only the
+// Core's own container-not-found block becomes a transport 404. A
+// mod-emitted CTN: error that merely says "not found" stays in-band at 200.
+func TestContainer_ModEmittedNotFoundError_StaysInBand(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("lookup", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: error\ncode: 404\nmessage: system not found\n---\n"
+		})
+	})
+
+	w := do(a, "GET", "/lookup.ctn")
+	if w.Code != http.StatusOK {
+		t.Fatalf("mod-emitted error must stay in-band at 200; got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "CTN: error") {
+		t.Errorf("expected the error block in the body; got:\n%s", w.Body.String())
+	}
+}
+
+// APIPrefix (WIRE-SPEC §3.1): requests outside the prefix are 404; the
+// same route inside the prefix resolves.
+func TestAPIPrefix_OutsideIs404_InsideResolves(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("status", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: status\nok: 1\n---\n"
+		})
+	})
+	a.APIPrefix = "/api/"
+
+	if w := do(a, "GET", "/status.ctn"); w.Code != http.StatusNotFound {
+		t.Errorf("outside the prefix must 404; got %d", w.Code)
+	}
+	if w := do(a, "GET", "/api/status.ctn"); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "CTN: status") {
+		t.Errorf("inside the prefix must resolve; got %d:\n%s", w.Code, w.Body.String())
+	}
+}
+
+// Flash round-trip on the wire (WIRE-SPEC §6 + §8): a PRG POST stashes
+// the mod's flash; the next request carrying the session cookie sees it
+// injected as a position-4 fact; the request after that does not (one-shot).
+func TestFlash_PRGStash_InjectedOnceThenCleared(t *testing.T) {
+	a := newTestAdapter(t, nil, func(c *containerist.Core) {
+		c.RegisterMod("delete-thing", func(_ *containerist.Core, _ map[string]any) string {
+			return "CTN: flash\nkey: notice\nmsg: Deleted.\n---\n"
+		})
+		c.RegisterMod("echo-notice", func(_ *containerist.Core, args map[string]any) string {
+			notice, _ := args["notice"].(string)
+			return "CTN: echo\nnotice: \"" + notice + "\"\n---\n"
+		})
+	})
+
+	body := strings.NewReader("_return=%2Fthings")
+	post := httptest.NewRequest("POST", "/delete-thing.ctn", body)
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w1 := httptest.NewRecorder()
+	a.ServeHTTP(w1, post)
+	cookies := w1.Result().Cookies()
+	if w1.Code != http.StatusSeeOther || len(cookies) == 0 {
+		t.Fatalf("PRG setup failed: code %d, %d cookies", w1.Code, len(cookies))
+	}
+
+	get1 := httptest.NewRequest("GET", "/echo-notice.ctn", nil)
+	for _, c := range cookies {
+		get1.AddCookie(c)
+	}
+	w2 := httptest.NewRecorder()
+	a.ServeHTTP(w2, get1)
+	if !strings.Contains(w2.Body.String(), `notice: "Deleted."`) {
+		t.Fatalf("first request after PRG must see the flash as a fact; got:\n%s", w2.Body.String())
+	}
+
+	get2 := httptest.NewRequest("GET", "/echo-notice.ctn", nil)
+	for _, c := range w2.Result().Cookies() {
+		get2.AddCookie(c)
+	}
+	w3 := httptest.NewRecorder()
+	a.ServeHTTP(w3, get2)
+	if !strings.Contains(w3.Body.String(), `notice: ""`) {
+		t.Errorf("flash is one-shot; second request must not see it; got:\n%s", w3.Body.String())
+	}
+}

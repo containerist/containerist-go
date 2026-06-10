@@ -34,6 +34,12 @@ func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts [
 	name := parts[len(parts)-1]
 
 	args, st := a.prepareRequest(r)
+	// `_return` is a reserved wire arg (WIRE-SPEC §6): the adapter
+	// consumes it and it must never reach the mod. Schema filtering
+	// would drop it for schema-registered mods, but a schema-less mod
+	// receives args unfiltered — so delete it here, unconditionally.
+	ret, _ := args["_return"].(string)
+	delete(args, "_return")
 	resp := a.Raw.RenderContainer(a.Core, name, args)
 	if isContainerNotFound(resp.Body) {
 		http.NotFound(w, r)
@@ -46,7 +52,7 @@ func (a *Adapter) serveContainer(w http.ResponseWriter, r *http.Request, parts [
 	// is discarded — the follow-up GET re-renders the page. Programmatic
 	// and XHR callers send no `_return` and receive the CTN verbatim, so
 	// the realm-neutral wire contract is unchanged for them.
-	if ret, _ := args["_return"].(string); r.Method == http.MethodPost && isSafeReturnPath(ret) {
+	if r.Method == http.MethodPost && isSafeReturnPath(ret) {
 		payload, _ := common.ApplySessionMutations(st.payload, nil, extractFlash(resp.Body), st.drained)
 		_ = common.WriteSessionCookie(w, payload, a.SecureCookies, a.SessionTTL)
 		w.Header().Set("Location", ret)
