@@ -3,7 +3,7 @@
 containerist_version: 4.2.1
 document_version: 2.1
 
-*Task-time reference for building and maintaining Containerist-based sites. Wire-format specs (`CTN-SPEC.md`, `IN-SPEC.md`, `STACK-SPEC.md`) and per-language implementation notes (`CTN-in-Go.md`, `IN-in-Go.md`, `STACK-in-Go.md`) live in this `docs/` folder. Framework-level docs referenced below — `mission.md`, `briefing-detailed.md`, `FEDERATION-SPEC.md`, `compared-to.md` — live in the private Containerist meta repository; contact the author for access.*
+*Task-time reference for building and maintaining Containerist-based sites. Wire-format specs (`CTN-SPEC.md`, `IN-SPEC.md`, `STACK-SPEC.md`) and per-language implementation notes (`CTN-in-Go.md`, `IN-in-Go.md`, `STACK-in-Go.md`) live in this `docs/` folder. Framework-level docs referenced below — `mission.md`, `briefing-detailed.md`, `FEDERATION-SPEC.md`, `compared-to.md` — live in the [Containerist meta repository](https://github.com/containerist/containerist).*
 
 ---
 

@@ -1,6 +1,22 @@
 # containerist-go
 
-Go reference implementation of Containerist. Peer to `containerist-php` and `containerist-ts`. The reference leads; Go instances follow.
+The **Go reference implementation** of [Containerist](https://github.com/containerist/containerist) — a small, portable framework for building websites as stacks of autonomous, federatable containers. Peer to [`containerist-php`](https://github.com/containerist/containerist-php) (the reference the others follow) and [`containerist-ts`](https://github.com/containerist/containerist-ts).
+
+New to Containerist? Start with the **[project hub and specs](https://github.com/containerist/containerist)** — `mission.md` (why it exists) and `docs/containerist.md` (how it's built).
+
+## Quick start
+
+```sh
+./build              # go generate + go build → ./ctnr and ./ctnrd
+
+./ctnr hello                # → "hello, world"
+./ctnr hello name=alice     # → "hello, alice"  (@args binding)
+./ctnr compose name=world   # → two composed blocks
+
+./ctnrd                     # HTTP daemon → http://localhost:8080/
+```
+
+Requires Go 1.21+.
 
 ## What this is
 
@@ -122,14 +138,14 @@ In this repo under `docs/`:
 - `CTN-SPEC.md`, `IN-SPEC.md`, `STACK-SPEC.md` — wire-format authority.
 - `CTN-in-Go.md`, `IN-in-Go.md`, `STACK-in-Go.md` — Go implementation notes.
 
-Framework-level documents — `mission.md`, `briefing-detailed.md`, `FEDERATION-SPEC.md`, `compared-to.md`, `under-review.md`, conformance fixtures, LLM manifesto, Go-port decisions — live in the private Containerist meta repository. Contact the author for access.
+The canonical specs, the operator briefing (`docs/containerist.md`), the mission, the design rationale, and the language-agnostic conformance fixtures live in the **[Containerist meta repository](https://github.com/containerist/containerist)**.
 
 ## Related references
 
 Two sibling reference implementations exist:
 
-- **containerist-php** — PHP implementation.
-- **containerist-ts** — TypeScript implementation.
+- **[containerist-php](https://github.com/containerist/containerist-php)** — PHP implementation (the reference).
+- **[containerist-ts](https://github.com/containerist/containerist-ts)** — TypeScript / Next.js implementation.
 
 ## What not to do
 
