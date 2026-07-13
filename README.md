@@ -143,3 +143,11 @@ This is a framework reference, not a site. Do not add:
 - Build tools, bundlers, asset pipelines
 
 All of those belong in instances. The reference stays small and framework-focused.
+
+## License
+
+Licensed under the **GNU Affero General Public License v3.0** (AGPL-3.0). See [`LICENSE`](LICENSE).
+
+Because containers and modules are built against and loaded into the framework, works that extend Containerist and are served to users over a network are covered by the same copyleft. If you build on Containerist and put it in front of users, that work is meant to be open source too.
+
+Part of the [Containerist](https://github.com/containerist/containerist) project. Copyright © 2026 Konstantin Weiss.
