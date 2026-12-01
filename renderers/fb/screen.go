@@ -35,6 +35,16 @@
 //	                         2 = Retype password
 //	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
 //	osName / osSummary                     SYSTEM-root info panel ("os")
+//	nest            flag     four-column view: cartridge tower | cartridge games |
+//	                         nest games | nest tower (needs a canvas ≥ 640 wide)
+//	nestOffline / nestLoading  flags  the nest tower greys out / shows "loading"
+//	nestIndex       int      selected item within the nest list
+//	linked[]        {system, cart, nest}  the shared floor list; a missing
+//	                         side draws an empty slot
+//	games[].both / nestGames[]{name, both}  "on both sides" mark
+//	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
+//	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
+//	focus           also "nest" (nest list) | "nestTower"
 //
 // Keep these names in sync with modules/flasher/screen-systems.go (the
 // producer); a mismatch fails silently — the field just reads empty.
@@ -222,6 +232,9 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) 
 // left, and the selected system's games in a side panel on the right.
 func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top int) int {
 	f, _ := b.Fields.(map[string]any)
+	if readStringField(b.Fields, "nest") != "" && r.Width >= 640 {
+		return r.drawNestScreen(img, b, top)
+	}
 	selected := readStringField(b.Fields, "selected")
 	// Focus: "left" = the tower, "right" = the panel list. panelIndex is
 	// the selected item within the right panel.
@@ -343,6 +356,124 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	}
 	return r.Height
+}
+
+// drawNestScreen renders the four-column view: the cartridge tower, its
+// games, nest's games, and the nest tower mirrored on the right. Both towers
+// share one linked floor list (spec decision 8).
+func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int) int {
+	f, _ := b.Fields.(map[string]any)
+	selected := readStringField(b.Fields, "selected")
+	focus := readStringField(b.Fields, "focus")
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
+	asSlice := func(v any) []any { s, _ := v.([]any); return s }
+	mstr := func(v any, k string) string {
+		m, _ := v.(map[string]any)
+		s, _ := m[k].(string)
+		return s
+	}
+
+	const tw, depth, floorH, margin = 110, 24, 30, 12
+	var cartFloors, nestFloors []towerFloor
+	for _, s := range asSlice(f["linked"]) {
+		name := mstr(s, "system")
+		cartFloors = append(cartFloors, towerFloor{ID: name, Label: name, Missing: mstr(s, "cart") == ""})
+		nestFloors = append(nestFloors, towerFloor{ID: name, Label: name, Missing: mstr(s, "nest") == ""})
+	}
+	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
+	if gamesLabel == "" {
+		gamesLabel = "GAMES"
+	}
+	cartRows := buildTowerRows(selected, gamesLabel, cartFloors, nil)
+	nestRows := buildTowerRows(selected, "NEST", nestFloors, nil)
+	nestRows[len(nestRows)-1] = towerRow{kind: kEmpty} // no SYSTEM tab on nest
+	offline := readStringField(b.Fields, "nestOffline") != ""
+	loading := readStringField(b.Fields, "nestLoading") != ""
+	if offline || loading {
+		for i := 1; i < len(nestRows); i++ {
+			nestRows[i] = towerRow{kind: kEmpty}
+		}
+	}
+
+	r.drawTower(img, cartRows, towerGeom{tx: margin, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	nestTx := r.Width - margin - tw
+	nTop, nBot := r.drawTower(img, nestRows, towerGeom{tx: nestTx, tw: tw, floorH: floorH, depth: depth, mirror: true}, focus != "nestTower", muted, line)
+	if offline || loading {
+		msg := "offline"
+		if loading {
+			msg = "loading..."
+		}
+		r.drawText(img, msg, nestTx+(tw-len(msg)*7)/2, (nTop+nBot)/2, muted)
+	}
+
+	// The two lists between the towers.
+	panelTop := top - 12
+	c2x, c2r := margin+tw+depth+14, r.Width/2-8
+	c3x, c3r := r.Width/2+8, nestTx-depth-14
+	title := strings.ToUpper(selected)
+
+	var cartNote, nestNote listNote
+	var cartItems, nestItems []string
+	for _, g := range asSlice(f["games"]) {
+		cartItems = append(cartItems, mstr(g, "name"))
+		cartNote.dimmed = append(cartNote.dimmed, mstr(g, "folder") != "")
+		cartNote.both = append(cartNote.both, mstr(g, "both") != "")
+	}
+	for _, g := range asSlice(f["nestGames"]) {
+		nestItems = append(nestItems, mstr(g, "name"))
+		nestNote.both = append(nestNote.both, mstr(g, "both") != "")
+	}
+
+	// Copy progress / outcome goes on the TARGET column.
+	target := &nestNote
+	if readStringField(b.Fields, "copyFrom") == "nest" {
+		target = &cartNote
+	}
+	if readStringField(b.Fields, "copyActive") != "" {
+		done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
+		pct := 0
+		if total > 0 {
+			pct = done * 100 / total
+			target.frac = float64(done) / float64(total)
+		}
+		target.text = fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
+		target.bar = true
+	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
+		target.text, target.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
+	}
+
+	if rg := readStringField(b.Fields, "replaceGame"); rg != "" {
+		r.drawReplacePanel(img, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line)
+	} else {
+		r.drawPanelList(img, title, cartItems, readIntField(b.Fields, "panelIndex"), focus == "right", c2x, c2r, panelTop, muted, line, cartNote)
+	}
+	r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
+
+	r.drawWifiFooter(img, b, margin, muted)
+	return r.Height
+}
+
+// drawReplacePanel asks whether to replace a cartridge game with nest's
+// differing copy: [Replace] [Cancel], the cursor's button in yellow.
+func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, "REPLACE?", px, panelTop+18, r.Accent)
+	hline(img, px, pr, panelTop+27, r.Foreground)
+	cols := (pr - px) / 7
+	y := panelTop + 52
+	r.drawText(img, clipText(game, cols), px, y, r.Foreground)
+	r.drawText(img, "is on the cartridge with", px, y+22, muted)
+	r.drawText(img, "another size.", px, y+44, muted)
+	by := y + 80
+	for i, label := range []string{"Replace", "Cancel"} {
+		bx := px + i*90
+		bg, fg := line, r.Foreground
+		if i == cursor {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		draw.Draw(img, image.Rect(bx, by-14, bx+80, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, bx+(80-len(label)*7)/2, by+2, fg)
+	}
 }
 
 // towerGeom places a tower: front rectangle at [tx, tx+tw), floorH per
@@ -573,6 +704,13 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		r.drawText(img, clipText(note.text, (pr-px)/7), px, top, c)
 		top += 22
+		if note.bar {
+			w := pr - px
+			filled := int(float64(w) * note.frac)
+			draw.Draw(img, image.Rect(px, top-4, px+w, top-1), &image.Uniform{line}, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(px, top-4, px+filled, top-1), &image.Uniform{r.Accent}, image.Point{}, draw.Src)
+			top += 6
+		}
 	}
 	if len(items) == 0 {
 		r.drawText(img, "(empty)", px, top, muted)
@@ -606,7 +744,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if sl.index < len(note.saved) && note.saved[sl.index] {
 			name += " *" // saved: joins without a password
 		}
-		r.drawText(img, name, px, y, c)
+		r.drawText(img, clipText(name, (pr-px)/7-2), px, y, c)
 		if away {
 			r.drawText(img, "not in range", px+(len(name)+2)*7, y, muted)
 		}
@@ -615,6 +753,9 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			tx := px + (len(items[sl.index])+1)*7
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
 			r.drawText(img, "connected", tx+14, y, r.Accent)
+		}
+		if sl.index < len(note.both) && note.both[sl.index] {
+			draw.Draw(img, image.Rect(pr-7, y-8, pr-2, y-3), &image.Uniform{r.Secondary}, image.Point{}, draw.Src)
 		}
 		hline(img, px, pr, y+9, line)
 		y += rowH
@@ -632,6 +773,9 @@ type listNote struct {
 	saved   []bool
 	away    []bool
 	dimmed  []bool
+	both    []bool  // game exists on both sides (nest view): a mark at the row's right edge
+	bar     bool    // draw a progress bar under the status line
+	frac    float64 // the bar's fill, 0..1
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
