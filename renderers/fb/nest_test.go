@@ -145,3 +145,115 @@ func TestBuildTowerRowsMarksMissing(t *testing.T) {
 		t.Fatalf("missing %d present %d, want 1 and 1", missing, present)
 	}
 }
+
+const missingCTN = `CTN: screen-systems
+selected: "c64"
+name: "games"
+focus: "left"
+nest: 1
+linked:
+  - system: "c64"
+    nest: 1
+  - system: "snes"
+    cart: 1
+    nest: 1
+nestGames:
+  - name: "Boulder Dash.d64"
+---
+`
+
+func TestNestSelectedMissingFloorIsMutedWithOutline(t *testing.T) {
+	r := New()
+	accent := color.RGBAModel.Convert(r.Accent).(color.RGBA)
+	img := render(t, missingCTN, 800, 480)
+	// Cart tower: tx=12, tw=110, floorH=30; towerTop=(480-(7*30+12))/2+12=141;
+	// the c64 floor is row 1: y 171..201.
+	y0 := 141 + 30
+	if got := img.RGBAAt(12+100, y0+25); got == accent {
+		t.Fatal("a selected floor the cart lacks must not be filled bright")
+	}
+	if got := img.RGBAAt(12+1, y0+15); got != accent {
+		t.Fatalf("selected missing floor has no accent outline: %v", got)
+	}
+	if got := img.RGBAAt(12+60, y0+2); got != accent {
+		t.Fatalf("selected missing floor has no accent top outline: %v", got)
+	}
+	// Control: the nest tower has c64, so its floor is the bright active one.
+	nestTx := 800 - 12 - 110
+	img = render(t, strings.Replace(missingCTN, `focus: "left"`, `focus: "nestTower"`, 1), 800, 480)
+	if got := img.RGBAAt(nestTx+100, y0+25); got != accent {
+		t.Fatal("present selected floor should still be bright")
+	}
+}
+
+func TestNestOfflineReplacesTheNestList(t *testing.T) {
+	r := New()
+	sec := color.RGBAModel.Convert(r.Secondary).(color.RGBA)
+	has := func(img *image.RGBA) bool {
+		for x := 408; x < 640; x++ {
+			for y := 40; y < 440; y++ {
+				if img.RGBAAt(x, y) == sec {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !has(render(t, nestCTN, 800, 480)) {
+		t.Fatal("control: the nest list should draw in column 3")
+	}
+	for _, flag := range []string{"nestOffline", "nestLoading"} {
+		img := render(t, strings.Replace(nestCTN, "nest: 1\n", "nest: 1\n"+flag+": 1\n", 1), 800, 480)
+		if has(img) {
+			t.Fatalf("%s: nest game names must not be drawn", flag)
+		}
+	}
+	render(t, strings.Replace(nestCTN, "copyActive: 1\n", "replaceGame: \"Tetris.gb\"\nreplaceCursor: 1\n", 1), 800, 480)
+}
+
+const classicLongGamesCTN = `CTN: screen-systems
+selected: "snes"
+name: "games"
+focus: "right"
+panelIndex: 0
+systems:
+  - system: "snes"
+    filecount: 2
+games:
+  - name: "Super Mario World - Special Edition (Europe) (Rev 1).sfc"
+  - name: "Short.sfc"
+---
+`
+
+const classicLongWifiCTN = `CTN: screen-systems
+selected: "os:wifi"
+name: "games"
+focus: "right"
+panelIndex: 0
+osItems:
+  - id: "os:wifi"
+    label: "Wi-Fi connect"
+networks:
+  - ssid: "some long network name"
+    saved: 1
+  - ssid: "an extremely long network name that overflows"
+---
+`
+
+func TestClassicLongNamesUnchanged(t *testing.T) {
+	a := pixHash(render(t, classicLongGamesCTN, 480, 320))
+	b := pixHash(render(t, classicLongWifiCTN, 480, 320))
+	sum := sha256.Sum256([]byte(a + b))
+	got := hex.EncodeToString(sum[:])
+	const path = "testdata/classic-long.sha256"
+	if *update {
+		os.WriteFile(path, []byte(got+"\n"), 0o644)
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("no golden yet (%v)", err)
+	}
+	if got != strings.TrimSpace(string(want)) {
+		t.Fatal("classic lists with long names changed: clipping must stay nest-only")
+	}
+}

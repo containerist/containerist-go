@@ -398,14 +398,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 
 	r.drawTower(img, cartRows, towerGeom{tx: margin, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
 	nestTx := r.Width - margin - tw
-	nTop, nBot := r.drawTower(img, nestRows, towerGeom{tx: nestTx, tw: tw, floorH: floorH, depth: depth, mirror: true}, focus != "nestTower", muted, line)
-	if offline || loading {
-		msg := "offline"
-		if loading {
-			msg = "loading..."
-		}
-		r.drawText(img, msg, nestTx+(tw-len(msg)*7)/2, (nTop+nBot)/2, muted)
-	}
+	r.drawTower(img, nestRows, towerGeom{tx: nestTx, tw: tw, floorH: floorH, depth: depth, mirror: true}, focus != "nestTower", muted, line)
 
 	// The two lists between the towers.
 	panelTop := top - 12
@@ -413,7 +406,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	c3x, c3r := r.Width/2+8, nestTx-depth-14
 	title := strings.ToUpper(selected)
 
-	var cartNote, nestNote listNote
+	cartNote, nestNote := listNote{clip: true}, listNote{clip: true}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
 		cartItems = append(cartItems, mstr(g, "name"))
@@ -448,7 +441,16 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	} else {
 		r.drawPanelList(img, title, cartItems, readIntField(b.Fields, "panelIndex"), focus == "right", c2x, c2r, panelTop, muted, line, cartNote)
 	}
-	r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
+	if offline || loading {
+		// the message replaces the nest list, centred in column 3
+		msg := "nest offline"
+		if loading {
+			msg = "loading nest..."
+		}
+		r.drawText(img, msg, c3x+(c3r-c3x-len(msg)*7)/2, r.Height/2, muted)
+	} else {
+		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
+	}
 
 	r.drawWifiFooter(img, b, margin, muted)
 	return r.Height
@@ -462,17 +464,17 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 	cols := (pr - px) / 7
 	y := panelTop + 52
 	r.drawText(img, clipText(game, cols), px, y, r.Foreground)
-	r.drawText(img, "is on the cartridge with", px, y+22, muted)
-	r.drawText(img, "another size.", px, y+44, muted)
+	r.drawText(img, "is on the cartridge", px, y+22, muted)
+	r.drawText(img, "with another size.", px, y+44, muted)
 	by := y + 80
 	for i, label := range []string{"Replace", "Cancel"} {
-		bx := px + i*90
+		bx := px + i*76 // two 70px buttons fit a 152px column
 		bg, fg := line, r.Foreground
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(bx, by-14, bx+80, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, bx+(80-len(label)*7)/2, by+2, fg)
+		draw.Draw(img, image.Rect(bx, by-14, bx+70, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, bx+(70-len(label)*7)/2, by+2, fg)
 	}
 }
 
@@ -552,6 +554,8 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 
 	rowSide := func(rw towerRow) color.Color {
 		switch {
+		case rw.kind == kItem && rw.missing:
+			return darkSide // this side lacks the floor: never lit, even when selected
 		case rw.active && parked:
 			return hdrSide // parked selection (focus is elsewhere)
 		case rw.active:
@@ -577,6 +581,10 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		y0 := towerTop + j*floorH
 		var front, txt color.Color
 		switch {
+		case rw.kind == kItem && rw.missing:
+			// linked floor this side lacks: muted, even when selected (the
+			// selection is shown by an accent outline below)
+			front, txt = r.Background, muted
 		case rw.active && parked:
 			front, txt = hdrFront, r.OnAccent // parked: dimmed to the group-header dark yellow
 		case rw.active:
@@ -585,10 +593,6 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 			front, txt = hdrFront, r.OnAccent // active group header: dark yellow, black text
 		case rw.kind == kHeader:
 			front, txt = panelFront, muted // collapsed tab: grey
-		case rw.kind == kItem && rw.missing && rw.active:
-			front, txt = panelFront, r.Accent // linked selection, but this side has no such system
-		case rw.kind == kItem && rw.missing:
-			front, txt = r.Background, muted
 		default:
 			front, txt = r.Background, r.Foreground // idle item / empty / "+N more"
 		}
@@ -596,6 +600,17 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		fill(tx, y0, fr, y0+2, line) // groove on the front
 		diagFrom(sideX, y0, line)    // groove receding onto the side
 
+		if rw.kind == kItem && rw.missing && rw.active {
+			// 1px accent outline just inside the face marks the selection
+			fill(tx+1, y0+2, fr-1, y0+3, r.Accent)
+			fill(tx+1, y0+floorH-1, fr-1, y0+floorH, r.Accent)
+			fill(tx+1, y0+2, tx+2, y0+floorH, r.Accent)
+			fill(fr-2, y0+2, fr-1, y0+floorH, r.Accent)
+		}
+		lx := tx + 14 // label x; the mirrored tower leaves room for its "<"
+		if g.mirror {
+			lx = tx + 22
+		}
 		chevron := func() {
 			if g.mirror {
 				r.drawText(img, "<", tx+6, y0+20, txt)
@@ -614,15 +629,15 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		case kHeader:
 			// group headers use the large font: its wider letter tracking
 			// reads better than the squeezed normal font.
-			r.drawTextLarge(img, rw.label, tx+14, y0+21, txt)
+			r.drawTextLarge(img, rw.label, lx, y0+21, txt)
 			if rw.active {
 				chevron()
 			} else if rw.hint != 0 { // collapsed tab → which way it opens
 				tri(fr-22, y0+13, rw.hint, muted)
 			}
 		case kItem:
-			r.drawText(img, rw.label, tx+14, y0+20, txt)
-			if rw.active {
+			r.drawText(img, rw.label, lx, y0+20, txt)
+			if rw.active && !rw.missing {
 				chevron()
 			}
 		}
@@ -744,7 +759,10 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if sl.index < len(note.saved) && note.saved[sl.index] {
 			name += " *" // saved: joins without a password
 		}
-		r.drawText(img, clipText(name, (pr-px)/7-2), px, y, c)
+		if note.clip { // nest view: columns are narrow; the classic list is unclipped
+			name = clipText(name, (pr-px)/7-2)
+		}
+		r.drawText(img, name, px, y, c)
 		if away {
 			r.drawText(img, "not in range", px+(len(name)+2)*7, y, muted)
 		}
@@ -773,6 +791,7 @@ type listNote struct {
 	saved   []bool
 	away    []bool
 	dimmed  []bool
+	clip    bool    // clip names to the column (nest view only)
 	both    []bool  // game exists on both sides (nest view): a mark at the row's right edge
 	bar     bool    // draw a progress bar under the status line
 	frac    float64 // the bar's fill, 0..1
