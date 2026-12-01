@@ -7,7 +7,7 @@
 // fetches keymaker data) and this renderer. Schema:
 //
 //	selected        string   focused floor id: "home" | <system name> |
-//	                         "os" | "os:connect" | "os:wifi" | "os:clone"
+//	                         "os" | "os:connect" | "os:wifi" | "os:clone" | "os:exit"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
 //	name            string   cartridge name → GAMES header label
@@ -444,6 +444,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawConnectPanel(img, b, px, panelTop, muted, line)
 	case selected == "os:clone":
 		r.drawClonePanel(img, b, px, panelTop, muted, line)
+	case selected == "os:exit":
+		r.drawExitPanel(img, px, panelTop, muted)
 	case selected == "os:wifi":
 		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line)
 	default: // a game system
@@ -525,6 +527,19 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 	r.drawText(img, "a blank RooK cartridge.", px, y, r.Foreground)
 	y += 28
 	r.drawText(img, "(not available yet)", px, y, muted)
+}
+
+// drawExitPanel renders the "Exit to shell" view: → leaves the screen app
+// for the command line (the app quits; what follows is the device's).
+func (r *Renderer) drawExitPanel(img *image.RGBA, px, panelTop int, muted color.Color) {
+	r.drawTextLarge(img, "EXIT TO SHELL", px, panelTop+18, r.Accent)
+	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+	y := panelTop + 46
+	r.drawText(img, "Press > to leave the flasher", px, y, r.Foreground)
+	y += 18
+	r.drawText(img, "for the command line.", px, y, r.Foreground)
+	y += 28
+	r.drawText(img, "Type 'exit' there to come back.", px, y, muted)
 }
 
 // drawConnectedPanel is the home panel once a laptop is connected: a
