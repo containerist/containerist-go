@@ -6,6 +6,7 @@ import (
 	"flag"
 	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
@@ -279,4 +280,174 @@ func TestClipTextCutsOnRunes(t *testing.T) {
 			t.Errorf("clipText(%q, %d) = %q: invalid UTF-8", k.in, k.n, got)
 		}
 	}
+}
+
+// ── ROOK | NEST tabs (narrow canvases) ─────────────────────────────────────
+
+const tabsCTN = `CTN: screen-systems
+selected: "snes"
+name: "games"
+focus: "tabs"
+panelIndex: 0
+nest: 1
+tabs: 1
+side: "rook"
+nestIndex: 0
+hotspotActive: 1
+hotspotSsid: "RooK-1A2B"
+linked:
+  - system: "c64"
+    cart: 1
+  - system: "snes"
+    cart: 1
+    nest: 1
+games:
+  - name: "Super Mario World.sfc"
+    both: 1
+  - name: "Super Metroid.sfc"
+nestGames:
+  - name: "F-Zero.sfc"
+  - name: "Super Mario World.sfc"
+    both: 1
+---
+`
+
+// countIn counts pixels of colour c inside [x0,x1) x [y0,y1).
+func countIn(img *image.RGBA, c color.Color, x0, y0, x1, y1 int) int {
+	want := color.RGBAModel.Convert(c).(color.RGBA)
+	n := 0
+	for x := x0; x < x1; x++ {
+		for y := y0; y < y1; y++ {
+			if img.RGBAAt(x, y) == want {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func TestTabsRowMarksTheActiveSide(t *testing.T) {
+	r := New()
+	// Tab row: above the tower's front face (x 20..170), y 30..70 clear of the floors.
+	rook := render(t, tabsCTN, 480, 320)
+	if countIn(rook, r.Accent, 20, 30, 95, 70) == 0 {
+		t.Fatal("side rook: no accent fill at the ROOK tab")
+	}
+	if countIn(rook, r.Accent, 95, 30, 170, 70) != 0 {
+		t.Fatal("side rook: accent fill at the NEST tab")
+	}
+	nest := render(t, strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), 480, 320)
+	if countIn(nest, r.Accent, 95, 30, 170, 70) == 0 || countIn(nest, r.Accent, 20, 30, 95, 70) != 0 {
+		t.Fatal("side nest: accent fill must move to the NEST tab")
+	}
+	// Focus on the tabs adds an outline; with the tower focused there is none.
+	if countIn(rook, r.Foreground, 20, 30, 95, 70) <= countIn(render(t, strings.Replace(tabsCTN, `focus: "tabs"`, `focus: "left"`, 1), 480, 320), r.Foreground, 20, 30, 95, 70) {
+		t.Fatal("focus tabs: the active tab has no selection outline")
+	}
+}
+
+func TestTabsSideNestShowsNestSide(t *testing.T) {
+	r := New()
+	sec := r.Secondary
+	nestCTN := strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "left"`, 1)
+	rookCTN := strings.Replace(tabsCTN, `focus: "tabs"`, `focus: "left"`, 1)
+	nest, rook := render(t, nestCTN, 480, 320), render(t, rookCTN, 480, 320)
+
+	// Panel lists differ: cart has 2 games, nest has F-Zero + the both-marked one.
+	if pixHash(nest) == pixHash(rook) {
+		t.Fatal("side nest draws the same as side rook")
+	}
+	if countIn(nest, sec, 244, 60, 470, 140) == 0 {
+		t.Fatal("side nest: no nest game names in the panel")
+	}
+	// The tower header reads NEST: equal to a rook-side header named "nest".
+	named := render(t, strings.Replace(rookCTN, `name: "games"`, `name: "nest"`, 1), 480, 320)
+	hdr := func(img *image.RGBA) string {
+		var sub []byte
+		for y := 83; y < 113; y++ {
+			for x := 20; x < 170; x++ {
+				p := img.RGBAAt(x, y)
+				sub = append(sub, p.R, p.G, p.B)
+			}
+		}
+		return string(sub)
+	}
+	if hdr(nest) != hdr(named) {
+		t.Fatal("side nest: tower header does not read NEST")
+	}
+	if hdr(rook) == hdr(named) {
+		t.Fatal("control: side rook header must stay GAMES")
+	}
+	// c64 (row 1, y 113..143) has no nest copy: muted label on nest, normal on rook.
+	if countIn(nest, r.Foreground, 20, 113, 170, 143) != 0 || countIn(nest, color.RGBA{0x88, 0x88, 0x88, 0xff}, 20, 113, 170, 143) == 0 {
+		t.Fatal("side nest: floor without a nest copy is not muted")
+	}
+	if countIn(rook, r.Foreground, 20, 113, 170, 143) == 0 {
+		t.Fatal("control: side rook c64 floor should be drawn normally")
+	}
+}
+
+func TestTabsNestOfflineShowsMessage(t *testing.T) {
+	r := New()
+	base := strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "left"`, 1)
+	if countIn(render(t, base, 480, 320), r.Secondary, 244, 40, 470, 300) == 0 {
+		t.Fatal("control: nest names should draw")
+	}
+	for _, flag := range []string{"nestOffline", "nestLoading"} {
+		img := render(t, strings.Replace(base, "nest: 1\n", "nest: 1\n"+flag+": 1\n", 1), 480, 320)
+		if countIn(img, r.Secondary, 244, 40, 470, 300) != 0 {
+			t.Fatalf("%s: list text pixels remain in the panel", flag)
+		}
+		if countIn(img, color.RGBA{0x88, 0x88, 0x88, 0xff}, 244, 140, 470, 175) == 0 {
+			t.Fatalf("%s: no message drawn", flag)
+		}
+	}
+}
+
+func TestTabsReplaceAndCopyFitNarrowPanel(t *testing.T) {
+	r := New()
+	rep := render(t, strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\nreplaceGame: \"Super Mario World.sfc\"\nreplaceCursor: 1\n", 1), 480, 320)
+	if countIn(rep, r.Accent, 244, 150, 470, 200) == 0 {
+		t.Fatal("replace dialog buttons missing in the narrow panel")
+	}
+	msg := render(t, strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\ncopyMsg: \"copy failed\"\ncopyMsgErr: 1\n", 1), 480, 320)
+	if countIn(msg, errorRed, 244, 40, 470, 120) == 0 {
+		t.Fatal("copy error line missing")
+	}
+}
+
+func TestTabsOffGameFloorsOnlyAddTheRow(t *testing.T) {
+	const home = `CTN: screen-systems
+selected: "home"
+name: "games"
+focus: "left"
+nest: 1
+tabs: 1
+side: "rook"
+---
+`
+	img := render(t, home, 480, 320)
+	if countIn(img, New().Accent, 20, 30, 95, 70) == 0 {
+		t.Fatal("home: tab row missing")
+	}
+}
+
+// TestTabsSamplePNGs writes review images when TABS_PNG_DIR is set.
+func TestTabsSamplePNGs(t *testing.T) {
+	dir := os.Getenv("TABS_PNG_DIR")
+	if dir == "" {
+		t.Skip("TABS_PNG_DIR not set")
+	}
+	write := func(name, ctn string) {
+		f, err := os.Create(dir + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, render(t, ctn, 480, 320)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tabs-rook.png", tabsCTN)
+	write("tabs-nest.png", strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1))
 }

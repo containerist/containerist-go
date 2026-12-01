@@ -44,7 +44,9 @@
 //	games[].both / nestGames[]{name, both}  "on both sides" mark
 //	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
-//	focus           also "nest" (nest list) | "nestTower"
+//	focus           also "nest" (nest list) | "nestTower" | "tabs"
+//	tabs / side     flag / "rook"|"nest"  narrow canvas (<640) with nest: a ROOK | NEST
+//	                         tab row over the tower; the panel shows the side's list
 //
 // Keep these names in sync with modules/flasher/screen-systems.go (the
 // producer); a mismatch fails silently — the field just reads empty.
@@ -264,10 +266,29 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	if gamesLabel == "" {
 		gamesLabel = "GAMES"
 	}
+	// ROOK | NEST tabs (narrow canvas, nest configured): a tab row above the
+	// tower; on game floors the tower is the linked floor list of the side.
+	tabs := readStringField(b.Fields, "tabs") != "" && r.Width < 640
+	nestSide := tabs && readStringField(b.Fields, "side") == "nest"
+	nestData := tabs && readStringField(b.Fields, "nest") != ""
 	var systems []towerFloor
-	for _, s := range asSlice(f["systems"]) {
-		name := mstr(s, "system")
-		systems = append(systems, towerFloor{ID: name, Label: name})
+	if nestData {
+		for _, s := range asSlice(f["linked"]) {
+			name := mstr(s, "system")
+			have := mstr(s, "cart")
+			if nestSide {
+				have = mstr(s, "nest")
+			}
+			systems = append(systems, towerFloor{ID: name, Label: name, Missing: have == ""})
+		}
+		if nestSide {
+			gamesLabel = "NEST"
+		}
+	} else {
+		for _, s := range asSlice(f["systems"]) {
+			name := mstr(s, "system")
+			systems = append(systems, towerFloor{ID: name, Label: name})
+		}
 	}
 	var osItems []towerFloor
 	for _, it := range asSlice(f["osItems"]) {
@@ -276,8 +297,21 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	rows := buildTowerRows(selected, gamesLabel, systems, osItems)
 
 	tx := 20
-	towerTop, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: 150, floorH: 30, depth: 34}, focusRight, muted, line)
+	geom := towerGeom{tx: tx, tw: 150, floorH: 30, depth: 34}
+	const tabH = 20
+	if tabs {
+		geom.dy = tabH // room for the tab row between the roof and the top edge
+	}
+	focusTabs := tabs && readStringField(b.Fields, "focus") == "tabs"
+	towerTop, towerBot := r.drawTower(img, rows, geom, focusRight || focusTabs, muted, line)
 	fr, floorH := tx+150, 30
+	if tabs {
+		side := "rook"
+		if nestSide {
+			side = "nest"
+		}
+		r.drawTabs(img, tx, 150, towerTop-geom.depth/2-tabH-2, tabH, side, focusTabs, muted)
+	}
 
 	// Home: the explore prompt on the cartridge's (empty) face.
 	if selected == "home" {
@@ -348,6 +382,38 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
 		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+	case nestData && selected != "":
+		// tabs on a game floor: the current side's list in the one panel
+		note := listNote{clip: true}
+		items, index := []string(nil), panelIndex
+		if nestSide {
+			for _, g := range asSlice(f["nestGames"]) {
+				items = append(items, mstr(g, "name"))
+				note.both = append(note.both, mstr(g, "both") != "")
+			}
+			index = readIntField(b.Fields, "nestIndex")
+		} else {
+			for _, g := range asSlice(f["games"]) {
+				items = append(items, mstr(g, "name"))
+				note.dimmed = append(note.dimmed, mstr(g, "folder") != "")
+				note.both = append(note.both, mstr(g, "both") != "")
+			}
+		}
+		applyCopyStatus(b, &note)
+		pr := r.Width - 12
+		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
+		switch {
+		case readStringField(b.Fields, "replaceGame") != "":
+			r.drawReplacePanel(img, readStringField(b.Fields, "replaceGame"), readIntField(b.Fields, "replaceCursor"), px, pr, panelTop, muted, line)
+		case nestSide && (offline || loading):
+			msg := "nest offline"
+			if loading {
+				msg = "loading nest..."
+			}
+			r.drawText(img, msg, px+(pr-px-len(msg)*7)/2, r.Height/2, muted)
+		default:
+			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note)
+		}
 	default: // a game system
 		var note listNote
 		for _, g := range asSlice(f["games"]) {
@@ -423,18 +489,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	if readStringField(b.Fields, "copyFrom") == "nest" {
 		target = &cartNote
 	}
-	if readStringField(b.Fields, "copyActive") != "" {
-		done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
-		pct := 0
-		if total > 0 {
-			pct = done * 100 / total
-			target.frac = float64(done) / float64(total)
-		}
-		target.text = fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
-		target.bar = true
-	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
-		target.text, target.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
-	}
+	applyCopyStatus(b, target)
 
 	if rg := readStringField(b.Fields, "replaceGame"); rg != "" {
 		r.drawReplacePanel(img, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line)
@@ -454,6 +509,53 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 
 	r.drawWifiFooter(img, b, margin, muted)
 	return r.Height
+}
+
+// applyCopyStatus puts the copy progress line (or the last outcome) on note.
+func applyCopyStatus(b containerist.Block, note *listNote) {
+	if readStringField(b.Fields, "copyActive") != "" {
+		done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
+		pct := 0
+		if total > 0 {
+			pct = done * 100 / total
+			note.frac = float64(done) / float64(total)
+		}
+		note.text = fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
+		note.bar = true
+	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
+		note.text, note.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
+	}
+}
+
+// drawTabs draws the ROOK | NEST tab row over a tower front [tx, tx+tw): the
+// active side like an active floor (accent fill, dark text), the other muted.
+// With focus on the tabs the active one also gets a 2px foreground outline.
+func (r *Renderer) drawTabs(img *image.RGBA, tx, tw, y, h int, side string, focused bool, muted color.Color) {
+	fill := func(x0, y0, x1, y1 int, c color.Color) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
+	}
+	idle := color.RGBA{0x18, 0x18, 0x1e, 0xff} // same as a collapsed tower tab
+	half := tw / 2
+	for i, label := range []string{"ROOK", "NEST"} {
+		x0 := tx + i*half
+		x1 := x0 + half - 2
+		if i == 1 {
+			x1 = tx + tw
+		}
+		active := (i == 0) == (side != "nest")
+		bg, fg := color.Color(idle), muted
+		if active {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		fill(x0, y, x1, y+h, bg)
+		if active && focused {
+			fill(x0, y, x1, y+2, r.Foreground)
+			fill(x0, y+h-2, x1, y+h, r.Foreground)
+			fill(x0, y, x0+2, y+h, r.Foreground)
+			fill(x1-2, y, x1, y+h, r.Foreground)
+		}
+		r.drawText(img, label, x0+(x1-x0-len(label)*7)/2, y+h-6, fg)
+	}
 }
 
 // drawReplacePanel asks whether to replace a cartridge game with nest's
@@ -484,6 +586,7 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 type towerGeom struct {
 	tx, tw, floorH, depth int
 	mirror                bool
+	dy                    int // shift the whole tower down (room for the tab row)
 }
 
 // drawTower draws the cartridge as an isometric tower: front rectangle + a
@@ -515,7 +618,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	// centring that bounding box sits the front a touch low, balancing the
 	// roof's weight up top.
 	boundingH := len(rows)*floorH + depth/2
-	towerTop = (r.Height-boundingH)/2 + depth/2
+	towerTop = (r.Height-boundingH)/2 + depth/2 + g.dy
 	towerBot = towerTop + len(rows)*floorH
 
 	sx := func(x, i int) int { // the i-th column of a receding edge from x
