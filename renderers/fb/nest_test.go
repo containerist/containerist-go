@@ -6,6 +6,7 @@ import (
 	"flag"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"strings"
@@ -438,19 +439,19 @@ func TestTabsSamplePNGs(t *testing.T) {
 	if dir == "" {
 		t.Skip("TABS_PNG_DIR not set")
 	}
-	write := func(name, ctn string) {
+	write := func(name, ctn string, w, h int) {
 		f, err := os.Create(dir + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer f.Close()
-		if err := png.Encode(f, render(t, ctn, 480, 320)); err != nil {
+		if err := png.Encode(f, renderBG(t, ctn, w, h)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("tabs-rook.png", tabsCTN)
-	write("tabs-nest.png", strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1))
-	write("tabs-replace.png", strings.Replace(strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1), "nest: 1\n", "nest: 1\nreplaceGame: \"Super Mario World.sfc\"\nreplaceCursor: 0\n", 1))
+	write("tabs-rook.png", tabsCTN, 480, 320)
+	write("tabs-nest.png", strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1), 480, 320)
+	write("tabs-replace.png", strings.Replace(strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1), "nest: 1\n", "nest: 1\nreplaceGame: \"Super Mario World.sfc\"\nreplaceCursor: 0\n", 1), 480, 320)
 }
 
 func TestTabsParkedWhenFocusElsewhere(t *testing.T) {
@@ -478,5 +479,48 @@ func TestNarrowChoiceHintFits(t *testing.T) {
 	}
 	if choiceHint(false) != "<- -> choose  A/Enter confirm  B cancel" {
 		t.Fatal("the wide hint text changed")
+	}
+}
+
+// renderBG is render on the real renderer's dark background. The golden
+// tests hash render()'s untouched canvas, so it must stay as it is; review
+// PNGs and colour probes against the true backdrop use this one.
+func renderBG(t *testing.T, ctn string, w, h int) *image.RGBA {
+	t.Helper()
+	r := New()
+	r.Width, r.Height = w, h
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(img, img.Bounds(), &image.Uniform{r.Background}, image.Point{}, draw.Src)
+	r.drawScreenSystems(img, containerist.ParseCTN(ctn)[0], 40)
+	return img
+}
+
+func TestReplaceDialogShowsTheGameName(t *testing.T) {
+	r := New()
+	rep := `replaceGame: "Super Mario World.sfc"` + "\nreplaceCursor: 0\n"
+	// panelTop = 40-12 = 28; the name sits at panelTop+52 (baseline), text rows ~y 70..82.
+	narrow := renderBG(t, strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\n"+rep, 1), 480, 320)
+	wide := renderBG(t, strings.Replace(nestCTN, "copyActive: 1\n", rep, 1), 800, 480)
+	if n := countIn(narrow, r.Foreground, 244, 68, 470, 84); n < 40 {
+		t.Fatalf("narrow replace dialog: game name row has only %d bright pixels", n)
+	}
+	if n := countIn(wide, r.Foreground, 160, 68, 400, 84); n < 40 {
+		t.Fatalf("wide replace dialog: game name row has only %d bright pixels", n)
+	}
+}
+
+func TestNestReplaceSamplePNG(t *testing.T) {
+	dir := os.Getenv("TABS_PNG_DIR")
+	if dir == "" {
+		t.Skip("TABS_PNG_DIR not set")
+	}
+	f, err := os.Create(dir + "/nest-replace.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ctn := strings.Replace(nestCTN, "copyActive: 1\n", "replaceGame: \"Super Mario World.sfc\"\nreplaceCursor: 0\n", 1)
+	if err := png.Encode(f, renderBG(t, ctn, 800, 480)); err != nil {
+		t.Fatal(err)
 	}
 }
