@@ -68,12 +68,16 @@ const (
 )
 
 // towerFloor is one navigable floor's identity + display label.
-type towerFloor struct{ ID, Label string }
+type towerFloor struct {
+	ID, Label string
+	Missing   bool // linked floor this side doesn't have (nest view)
+}
 
 // towerRow is one rendered layer of the tower.
 type towerRow struct {
 	kind             int
 	label            string
+	missing          bool // linked floor this side lacks: drawn as an empty slot
 	active           bool // the selected floor (bright yellow)
 	open             bool // active group's header (dark yellow) vs collapsed tab (grey)
 	hint             int  // collapsed-tab chevron: -1 opens above, +1 opens below
@@ -182,7 +186,7 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) 
 			}
 		}
 		sysRow := func(i int) towerRow {
-			return towerRow{kind: kItem, label: strings.ToUpper(systems[i].Label), active: systems[i].ID == selected}
+			return towerRow{kind: kItem, label: strings.ToUpper(systems[i].Label), active: systems[i].ID == selected, missing: systems[i].Missing}
 		}
 		win := make([]towerRow, 0, gamesWindow)
 		for _, sl := range windowList(n, sel, gamesWindow) {
@@ -242,28 +246,6 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		return out
 	}
-	fill := func(x0, y0, x1, y1 int, c color.Color) {
-		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
-	}
-	lhline := func(x0, x1, yy int, c color.Color) { fill(x0, yy, x1, yy+1, c) }
-
-	// ── left: the cartridge as an isometric tower ──────────────────
-	// Front rectangle + a right-side plane sheared up-right 2:1 (depth) +
-	// a top face (roof). Drawn top-anchored from a fixed roof so the GAMES
-	// header stays put across an accordion switch. See cartridge.svg.
-	tx, tw := 20, 150
-	floorH := 30
-	depth := 34 // side-face depth; rise = depth/2 (the 2:1 shear)
-	fr := tx + tw
-
-	selSide := color.RGBA{0xae, 0x95, 0x00, 0xff}    // selected item's shaded side
-	darkSide := color.RGBA{0x06, 0x06, 0x08, 0xff}   // shaded side of a dark floor
-	panelFront := color.RGBA{0x18, 0x18, 0x1e, 0xff} // collapsed-tab front
-	panelSide := color.RGBA{0x10, 0x10, 0x14, 0xff}  // collapsed-tab shaded side
-	panelTopC := color.RGBA{0x24, 0x24, 0x2c, 0xff}  // roof (lit top)
-	hdrFront := color.RGBA{0xae, 0x95, 0x00, 0xff}   // active group header front (dark yellow)
-	hdrSide := color.RGBA{0x6e, 0x5e, 0x00, 0xff}    // its shaded side
-
 	// The tower layers (pure layout logic, unit-tested in fb_test.go).
 	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
 	if gamesLabel == "" {
@@ -280,114 +262,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	}
 	rows := buildTowerRows(selected, gamesLabel, systems, osItems)
 
-	// Vertically centre the tower in the screen. Its visual extent runs
-	// from the roof's top (depth/2 above the front) to the front bottom;
-	// centring that bounding box sits the front a touch low, balancing the
-	// roof's weight up top.
-	boundingH := len(rows)*floorH + depth/2
-	towerTop := (r.Height-boundingH)/2 + depth/2
-	towerBot := towerTop + len(rows)*floorH
-
-	// sideBand fills the right-side parallelogram for a front band [yA,yB).
-	sideBand := func(yA, yB int, c color.Color) {
-		for i := 0; i <= depth; i++ {
-			s := i / 2
-			fill(fr+i, yA-s, fr+i+1, yB-s, c)
-		}
-	}
-	// diagFrom draws a 2px receding edge/groove up-right (2:1) from (x,y).
-	diagFrom := func(x, y int, c color.Color) {
-		for i := 0; i <= depth; i++ {
-			s := i / 2
-			fill(x+i, y-s, x+i+1, y-s+2, c)
-		}
-	}
-	// roof fills the top face: the front-top edge sheared up-right.
-	roof := func(y int, c color.Color) {
-		for i := 0; i <= depth; i++ {
-			s := i / 2
-			fill(tx+i, y-s, fr+i, y-s+2, c)
-		}
-	}
-	tri := func(cx, y, dir int, c color.Color) { r.drawTri(img, cx, y, dir, c) }
-
-	rowSide := func(rw towerRow) color.Color {
-		switch {
-		case rw.active && focusRight:
-			return hdrSide // parked selection (focus is in the panel)
-		case rw.active:
-			return selSide
-		case rw.kind == kHeader && rw.open:
-			return hdrSide
-		case rw.kind == kHeader:
-			return panelSide
-		default:
-			return darkSide
-		}
-	}
-
-	// right-side faces first (so the front edges sit on top of them)
-	for j, rw := range rows {
-		y0 := towerTop + j*floorH
-		sideBand(y0, y0+floorH, rowSide(rw))
-	}
-	roof(towerTop, panelTopC)
-
-	// fronts: each row's face + groove, then its content.
-	for j, rw := range rows {
-		y0 := towerTop + j*floorH
-		var front, txt color.Color
-		switch {
-		case rw.active && focusRight:
-			front, txt = hdrFront, r.OnAccent // parked: dimmed to the group-header dark yellow
-		case rw.active:
-			front, txt = r.Accent, r.OnAccent // selected: bright yellow, black text
-		case rw.kind == kHeader && rw.open:
-			front, txt = hdrFront, r.OnAccent // active group header: dark yellow, black text
-		case rw.kind == kHeader:
-			front, txt = panelFront, muted // collapsed tab: grey
-		default:
-			front, txt = r.Background, r.Foreground // idle item / empty / "+N more"
-		}
-		fill(tx, y0, fr, y0+floorH, front)
-		fill(tx, y0, fr, y0+2, line) // groove on the front
-		diagFrom(fr, y0, line)       // groove receding onto the side
-
-		switch rw.kind {
-		case kEmpty:
-			// an empty cartridge slot — groove only, no content.
-		case kMore:
-			tri(tx+20, y0+12, rw.moreDir, muted)
-			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
-		case kHeader:
-			// group headers use the large font: its wider letter tracking
-			// reads better than the squeezed normal font.
-			r.drawTextLarge(img, rw.label, tx+14, y0+21, txt)
-			if rw.active {
-				r.drawText(img, ">", fr-16, y0+20, txt)
-				r.drawText(img, ">", fr-15, y0+20, txt)
-			} else if rw.hint != 0 { // collapsed tab → which way it opens
-				tri(fr-22, y0+13, rw.hint, muted)
-			}
-		case kItem:
-			r.drawText(img, rw.label, tx+14, y0+20, txt)
-			if rw.active {
-				r.drawText(img, ">", fr-16, y0+20, txt)
-				r.drawText(img, ">", fr-15, y0+20, txt) // faux-bold chevron
-			}
-		}
-	}
-
-	// outline: front rectangle + receding edges + roof back edges
-	lhline(tx, fr, towerTop, line)
-	lhline(tx, fr, towerBot, line)
-	fill(tx, towerTop, tx+1, towerBot, line)
-	fill(fr-1, towerTop, fr, towerBot, line)
-	diagFrom(fr, towerTop, line)
-	diagFrom(fr, towerBot-1, line)
-	diagFrom(tx, towerTop, line)
-	lhline(tx+depth, fr+depth, towerTop-depth/2, line) // roof back edge
-	fill(fr+depth, towerTop-depth/2, fr+depth+1, towerBot-depth/2, line)
+	tx := 20
+	towerTop, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: 150, floorH: 30, depth: 34}, focusRight, muted, line)
+	fr, floorH := tx+150, 30
 
 	// Home: the explore prompt on the cartridge's (empty) face.
 	if selected == "home" {
@@ -401,44 +278,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 	}
 
-	// Connection status pinned to the bottom. The rook is single-radio, so
-	// it's either on an upstream network OR serving its own hotspot. A
-	// laptop counts as connected either via the AP's associated-station
-	// count (hotspotClients, real on hardware) or via an active flasher-rich
-	// browser (clientConnected, tracked by flasher-server's heartbeat):
-	//   upstream joined      → "Wi-Fi: <ssid>"                 (active)
-	//   hotspot + a laptop   → "Hotspot: <ssid> (N connected)"
-	//                          / "<ssid> (connected)"          (active)
-	//   hotspot, nobody      → "Hotspot: <ssid> (waiting)"     (muted)
-	//   neither              → "Wi-Fi: not connected"          (muted)
-	{
-		wy := r.Height - 12
-		upSSID := readStringField(b.Fields, "ssid")
-		upConnected := readStringField(b.Fields, "connected") != ""
-		hsActive := readStringField(b.Fields, "hotspotActive") != ""
-		hsSSID := readStringField(b.Fields, "hotspotSsid")
-		hsClients := readIntField(b.Fields, "hotspotClients")
-		clientConnected := readStringField(b.Fields, "clientConnected") != ""
-
-		label, val := "Wi-Fi:", "not connected"
-		var valColor color.Color = muted
-		switch {
-		case upConnected && upSSID != "":
-			val, valColor = upSSID, r.Accent
-		case hsActive && (clientConnected || hsClients > 0):
-			label, valColor = "Hotspot:", r.Accent
-			if hsClients > 0 {
-				val = fmt.Sprintf("%s (%d connected)", hsSSID, hsClients)
-			} else {
-				val = hsSSID + " (connected)"
-			}
-		case hsActive:
-			label = "Hotspot:"
-			val = hsSSID + " (waiting)"
-		}
-		r.drawText(img, label, tx, wy, muted)
-		r.drawText(img, val, tx+(len(label)+1)*7, wy, valColor)
-	}
+	r.drawWifiFooter(img, b, tx, muted)
 
 	// ── right: panel for the selected floor ────────────────────────
 	// Anchored high (just under the title breadcrumb), independent of the
@@ -494,15 +334,226 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
-		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line, note)
+		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	default: // a game system
 		var note listNote
 		for _, g := range asSlice(f["games"]) {
 			note.dimmed = append(note.dimmed, mstr(g, "folder") != "")
 		}
-		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line, note)
+		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	}
 	return r.Height
+}
+
+// towerGeom places a tower: front rectangle at [tx, tx+tw), floorH per
+// layer, a side plane `depth` wide sheared 2:1. mirror puts the side plane
+// on the LEFT (the nest tower on the right of the screen faces inward).
+type towerGeom struct {
+	tx, tw, floorH, depth int
+	mirror                bool
+}
+
+// drawTower draws the cartridge as an isometric tower: front rectangle + a
+// side plane sheared up 2:1 (depth) + a top face (roof). It is top-anchored
+// from a fixed roof so the GAMES header stays put across an accordion
+// switch (see cartridge.svg), and vertically centred in the screen. parked
+// dims the selected floor (focus is elsewhere). Returns the front's top and
+// bottom y.
+func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, parked bool, muted, line color.Color) (towerTop, towerBot int) {
+	tx, tw, floorH, depth := g.tx, g.tw, g.floorH, g.depth // side-face rise = depth/2
+	fr := tx + tw
+
+	selSide := color.RGBA{0xae, 0x95, 0x00, 0xff}    // selected item's shaded side
+	darkSide := color.RGBA{0x06, 0x06, 0x08, 0xff}   // shaded side of a dark floor
+	panelFront := color.RGBA{0x18, 0x18, 0x1e, 0xff} // collapsed-tab front
+	panelSide := color.RGBA{0x10, 0x10, 0x14, 0xff}  // collapsed-tab shaded side
+	panelTopC := color.RGBA{0x24, 0x24, 0x2c, 0xff}  // roof (lit top)
+	hdrFront := color.RGBA{0xae, 0x95, 0x00, 0xff}   // active group header front (dark yellow)
+	hdrSide := color.RGBA{0x6e, 0x5e, 0x00, 0xff}    // its shaded side
+
+	fill := func(x0, y0, x1, y1 int, c color.Color) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
+	}
+	lhline := func(x0, x1, yy int, c color.Color) { fill(x0, yy, x1, yy+1, c) }
+	tri := func(cx, y, dir int, c color.Color) { r.drawTri(img, cx, y, dir, c) }
+
+	// Vertically centre the tower in the screen. Its visual extent runs
+	// from the roof's top (depth/2 above the front) to the front bottom;
+	// centring that bounding box sits the front a touch low, balancing the
+	// roof's weight up top.
+	boundingH := len(rows)*floorH + depth/2
+	towerTop = (r.Height-boundingH)/2 + depth/2
+	towerBot = towerTop + len(rows)*floorH
+
+	sx := func(x, i int) int { // the i-th column of a receding edge from x
+		if g.mirror {
+			return x - i
+		}
+		return x + i
+	}
+	sideX := fr // the side plane starts at the front's right edge…
+	if g.mirror {
+		sideX = tx - 1 // …or, mirrored, its left edge
+	}
+	// sideBand fills the side parallelogram for a front band [yA,yB).
+	sideBand := func(yA, yB int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			x := sx(sideX, i)
+			fill(x, yA-s, x+1, yB-s, c)
+		}
+	}
+	// diagFrom draws a 2px receding edge/groove up (2:1) from (x,y).
+	diagFrom := func(x, y int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			x2 := sx(x, i)
+			fill(x2, y-s, x2+1, y-s+2, c)
+		}
+	}
+	// roof fills the top face: the front-top edge sheared up.
+	roof := func(y int, c color.Color) {
+		for i := 0; i <= depth; i++ {
+			s := i / 2
+			fill(sx(tx, i), y-s, sx(fr, i), y-s+2, c)
+		}
+	}
+
+	rowSide := func(rw towerRow) color.Color {
+		switch {
+		case rw.active && parked:
+			return hdrSide // parked selection (focus is elsewhere)
+		case rw.active:
+			return selSide
+		case rw.kind == kHeader && rw.open:
+			return hdrSide
+		case rw.kind == kHeader:
+			return panelSide
+		default:
+			return darkSide
+		}
+	}
+
+	// side faces first (so the front edges sit on top of them)
+	for j, rw := range rows {
+		y0 := towerTop + j*floorH
+		sideBand(y0, y0+floorH, rowSide(rw))
+	}
+	roof(towerTop, panelTopC)
+
+	// fronts: each row's face + groove, then its content.
+	for j, rw := range rows {
+		y0 := towerTop + j*floorH
+		var front, txt color.Color
+		switch {
+		case rw.active && parked:
+			front, txt = hdrFront, r.OnAccent // parked: dimmed to the group-header dark yellow
+		case rw.active:
+			front, txt = r.Accent, r.OnAccent // selected: bright yellow, black text
+		case rw.kind == kHeader && rw.open:
+			front, txt = hdrFront, r.OnAccent // active group header: dark yellow, black text
+		case rw.kind == kHeader:
+			front, txt = panelFront, muted // collapsed tab: grey
+		case rw.kind == kItem && rw.missing && rw.active:
+			front, txt = panelFront, r.Accent // linked selection, but this side has no such system
+		case rw.kind == kItem && rw.missing:
+			front, txt = r.Background, muted
+		default:
+			front, txt = r.Background, r.Foreground // idle item / empty / "+N more"
+		}
+		fill(tx, y0, fr, y0+floorH, front)
+		fill(tx, y0, fr, y0+2, line) // groove on the front
+		diagFrom(sideX, y0, line)    // groove receding onto the side
+
+		chevron := func() {
+			if g.mirror {
+				r.drawText(img, "<", tx+6, y0+20, txt)
+				r.drawText(img, "<", tx+7, y0+20, txt) // faux-bold chevron
+				return
+			}
+			r.drawText(img, ">", fr-16, y0+20, txt)
+			r.drawText(img, ">", fr-15, y0+20, txt)
+		}
+		switch rw.kind {
+		case kEmpty:
+			// an empty cartridge slot — groove only, no content.
+		case kMore:
+			tri(tx+20, y0+12, rw.moreDir, muted)
+			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
+		case kHeader:
+			// group headers use the large font: its wider letter tracking
+			// reads better than the squeezed normal font.
+			r.drawTextLarge(img, rw.label, tx+14, y0+21, txt)
+			if rw.active {
+				chevron()
+			} else if rw.hint != 0 { // collapsed tab → which way it opens
+				tri(fr-22, y0+13, rw.hint, muted)
+			}
+		case kItem:
+			r.drawText(img, rw.label, tx+14, y0+20, txt)
+			if rw.active {
+				chevron()
+			}
+		}
+	}
+
+	// outline: front rectangle + receding edges + roof back edges
+	lhline(tx, fr, towerTop, line)
+	lhline(tx, fr, towerBot, line)
+	fill(tx, towerTop, tx+1, towerBot, line)
+	fill(fr-1, towerTop, fr, towerBot, line)
+	far := fr - 1 // the front edge opposite the side plane
+	if !g.mirror {
+		far = tx
+	}
+	diagFrom(sideX, towerTop, line)
+	diagFrom(sideX, towerBot-1, line)
+	diagFrom(far, towerTop, line)
+	backX := sx(sideX, depth) // the side plane's back edge
+	lhline(min(sx(tx, depth), sx(fr, depth)), max(sx(tx, depth), sx(fr, depth)), towerTop-depth/2, line)
+	fill(backX, towerTop-depth/2, backX+1, towerBot-depth/2, line)
+	return towerTop, towerBot
+}
+
+// drawWifiFooter pins the connection status to the bottom-left at x. The
+// rook is single-radio, so it's either on an upstream network OR serving its
+// own hotspot. A laptop counts as connected either via the AP's
+// associated-station count (hotspotClients, real on hardware) or via an
+// active flasher-rich browser (clientConnected, tracked by flasher-server's
+// heartbeat):
+//
+//	upstream joined      → "Wi-Fi: <ssid>"                 (active)
+//	hotspot + a laptop   → "Hotspot: <ssid> (N connected)"
+//	                       / "<ssid> (connected)"          (active)
+//	hotspot, nobody      → "Hotspot: <ssid> (waiting)"     (muted)
+//	neither              → "Wi-Fi: not connected"          (muted)
+func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x int, muted color.Color) {
+	wy := r.Height - 12
+	upSSID := readStringField(b.Fields, "ssid")
+	upConnected := readStringField(b.Fields, "connected") != ""
+	hsActive := readStringField(b.Fields, "hotspotActive") != ""
+	hsSSID := readStringField(b.Fields, "hotspotSsid")
+	hsClients := readIntField(b.Fields, "hotspotClients")
+	clientConnected := readStringField(b.Fields, "clientConnected") != ""
+
+	label, val := "Wi-Fi:", "not connected"
+	var valColor color.Color = muted
+	switch {
+	case upConnected && upSSID != "":
+		val, valColor = upSSID, r.Accent
+	case hsActive && (clientConnected || hsClients > 0):
+		label, valColor = "Hotspot:", r.Accent
+		if hsClients > 0 {
+			val = fmt.Sprintf("%s (%d connected)", hsSSID, hsClients)
+		} else {
+			val = hsSSID + " (connected)"
+		}
+	case hsActive:
+		label = "Hotspot:"
+		val = hsSSID + " (waiting)"
+	}
+	r.drawText(img, label, x, wy, muted)
+	r.drawText(img, val, x+(len(label)+1)*7, wy, valColor)
 }
 
 // drawPanelList renders a right-panel list (games, Wi-Fi networks) with
@@ -510,9 +561,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 // centred on the selection with "+N more" indicators at clipped edges.
 // The selected item is yellow when the panel has focus; every selectable
 // item is otherwise violet.
-func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color, note listNote) {
+func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, pr, panelTop int, muted, line color.Color, note listNote) {
 	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
-	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
+	hline(img, px, pr, panelTop+27, r.Foreground)
 
 	top := panelTop + 44
 	if note.text != "" { // a status line above the list (Wi-Fi join outcome)
@@ -520,7 +571,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if note.err {
 			c = errorRed
 		}
-		r.drawText(img, clipText(note.text, (r.Width-12-px)/7), px, top, c)
+		r.drawText(img, clipText(note.text, (pr-px)/7), px, top, c)
 		top += 22
 	}
 	if len(items) == 0 {
@@ -565,7 +616,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
 			r.drawText(img, "connected", tx+14, y, r.Accent)
 		}
-		hline(img, px, r.Width-12, y+9, line)
+		hline(img, px, pr, y+9, line)
 		y += rowH
 	}
 }

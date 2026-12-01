@@ -11,7 +11,7 @@ var (
 		"psx", "mastersystem", "gamegear", "atari2600", "arcade",
 		"neogeo", "pcengine", "dreamcast", "mame")
 	minSystems = mkFloors("nes", "snes")
-	osItems    = []towerFloor{{"os:connect", "Direct connect"}, {"os:wifi", "Wi-Fi connect"}}
+	osItems    = []towerFloor{{ID: "os:connect", Label: "Direct connect"}, {ID: "os:wifi", Label: "Wi-Fi connect"}}
 )
 
 func mkFloors(names ...string) []towerFloor {
