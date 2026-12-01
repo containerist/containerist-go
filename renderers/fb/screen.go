@@ -18,7 +18,8 @@
 //	hotspotClients  int      devices associated to the AP
 //	systems[]       {system, filecount}  GAMES group floors
 //	osItems[]       {id, label}          SYSTEM group sub-items
-//	games[]         {name}     right panel when a system is selected
+//	games[]         {name, folder}  right panel when a system is selected;
+//	                           folder (an emulator's save dir) → dimmed
 //	networks[]      {ssid, saved, away}  right panel when "os:wifi" is
 //	                           selected; saved → "name *", away (saved,
 //	                           not seen by the scan) → dimmed, "not in range"
@@ -480,7 +481,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), px, panelTop, muted, line)
 			break
 		}
-		note := wifiNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
+		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
 		isSet := func(v any, k string) bool {
 			m, _ := v.(map[string]any)
 			s := fmt.Sprint(m[k])
@@ -495,7 +496,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line, note)
 	default: // a game system
-		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line, wifiNote{})
+		var note listNote
+		for _, g := range asSlice(f["games"]) {
+			note.dimmed = append(note.dimmed, mstr(g, "folder") != "")
+		}
+		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line, note)
 	}
 	return r.Height
 }
@@ -505,7 +510,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 // centred on the selection with "+N more" indicators at clipped edges.
 // The selected item is yellow when the panel has focus; every selectable
 // item is otherwise violet.
-func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color, note wifiNote) {
+func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color, note listNote) {
 	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
 
@@ -540,8 +545,8 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		away := sl.index < len(note.away) && note.away[sl.index]
 		c := r.Secondary // violet: selectable but not selected
-		if away {
-			c = muted // a saved network from another place: dimmed
+		if away || sl.index < len(note.dimmed) && note.dimmed[sl.index] {
+			c = muted // a saved network from another place, or a folder: dimmed
 		}
 		if focused && sl.index == sel {
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
@@ -565,15 +570,17 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 	}
 }
 
-// wifiNote is the Wi-Fi extras of a panel list: an optional status line
+// listNote is the extras of a panel list. Wi-Fi: an optional status line
 // above it, the currently joined network to tag, and per row whether the
 // network is saved ("name *") and away (saved, not seen by the scan).
-type wifiNote struct {
+// Games: per row whether it is dimmed (a folder, not a game).
+type listNote struct {
 	text    string
 	err     bool
 	current string
 	saved   []bool
 	away    []bool
+	dimmed  []bool
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
@@ -780,6 +787,71 @@ func (r *Renderer) drawConnectedPanel(img *image.RGBA, b containerist.Block, px,
 	y += 26
 	if url := readStringField(b.Fields, "connectUrl"); url != "" {
 		r.drawText(img, url, px, y, r.Accent)
+	}
+	// The bird fills the otherwise empty rest of the panel, centred
+	// between the URL and the screen's bottom edge.
+	w, h := len(rookBird[0])*rookBirdScale, len(rookBird)*rookBirdScale
+	top := y + 8
+	drawBitmap(img, rookBird, px+(r.Width-12-px-w)/2, top+(r.Height-12-top-h)/2, rookBirdScale, r.Accent)
+}
+
+// rookBird is the RooK sign (bird, no wordmark) as a 1-bit bitmap,
+// downsampled from rook_logo_v1-0-0_sign_color and hand-tuned so the
+// eye's slanted hole, the split beak and the pads' holes survive at this
+// size. Kept as ASCII so it can be read and touched up in place.
+var rookBird = []string{
+	".....#..................................................",
+	"......###..........##...................................",
+	".......####.........####................................",
+	"........######......########............................",
+	".........#######.....##########.........................",
+	"..........#########...############......................",
+	"...........##########..############.....................",
+	"...#######...#########..############....................",
+	"....#######...########..#############...................",
+	"......######...########..#############..................",
+	".......#######..########..###########...................",
+	".......................................##...............",
+	"......................................######............",
+	"..###################........#######..##.#####..........",
+	"....################..#####..##...##..##....####........",
+	"......#############..###.....##...##..##......####......",
+	".........#########..###......###..##..##........###.....",
+	"...........######..###..###..####.##..######......##....",
+	".............###..###..####..#######....#########..##...",
+	".................###..###....#######.........#########..",
+	"................###..###.........................#####..",
+	"......####.....###..###..##.........................###.",
+	"......#..########...##..####..##..##.###################",
+	"......#..########...##.#####..##..##.##........#######..",
+	"......####....###...##.####...##..##.############.......",
+	"...............##...##.###...###..##.######.............",
+	"...............##...##.##...###..###....................",
+	"...............##...##.#...###..###.....................",
+	"..............####..##....###..###......................",
+	"..............#..#..##....##...##.......................",
+	"..............#..#..##....##...##.......................",
+	"..............####..##....##...###......................",
+	"....................##....##....###.....................",
+	"...................####...##......####..................",
+	"...................#..#..####.....#..#..................",
+	"...................#..#..#..#.....#..#..................",
+	"...................####..#..#.....####..................",
+	".........................####...........................",
+}
+
+// rookBirdScale is the screen pixels per bitmap cell (56x38 -> 168x114).
+const rookBirdScale = 3
+
+// drawBitmap draws a '#'/'.' bitmap at (x,y), each '#' as a scale x scale
+// block in c; '.' cells are left untouched (transparent).
+func drawBitmap(img *image.RGBA, rows []string, x, y, scale int, c color.Color) {
+	for j, row := range rows {
+		for i := 0; i < len(row); i++ {
+			if row[i] == '#' {
+				draw.Draw(img, image.Rect(x+i*scale, y+j*scale, x+(i+1)*scale, y+(j+1)*scale), &image.Uniform{c}, image.Point{}, draw.Src)
+			}
+		}
 	}
 }
 
