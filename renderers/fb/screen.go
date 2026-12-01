@@ -25,6 +25,11 @@
 //	entrySsid / entryText      the network being joined + typed text
 //	entryRow / entryCol        keyboard cursor
 //	keys[]          {label, row}  keyboard keys, row by row (last = actions)
+//	disconnectSsid / disconnectCursor   the disconnect dialog is open for
+//	                         this network; cursor 0 = Disconnect, 1 = Cancel
+//	knownSsid / knownCursor  the saved-network dialog is open for this
+//	                         network; cursor 0 = Connect, 1 = Cancel,
+//	                         2 = Retype password
 //	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
 //	osName / osSummary                     SYSTEM-root info panel ("os")
 //
@@ -465,6 +470,14 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawKeyboardPanel(img, b, keys, px, panelTop, muted, line)
 			break
 		}
+		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
+			r.drawDisconnectPanel(img, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), px, panelTop, muted, line)
+			break
+		}
+		if ks := readStringField(b.Fields, "knownSsid"); ks != "" {
+			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), px, panelTop, muted, line)
+			break
+		}
 		note := wifiNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
@@ -602,6 +615,85 @@ func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys
 		y += kh
 	}
 	r.drawText(img, clipText("A/Enter type  B/Bksp delete  Start join", width/7), px, hintY, muted)
+}
+
+// drawDisconnectPanel asks before leaving the joined network: the rook is
+// single-radio, so disconnecting switches it back to its own hotspot.
+// Two buttons; cursor 0 = Disconnect, 1 = Cancel.
+func (r *Renderer) drawDisconnectPanel(img *image.RGBA, ssid, hotspot string, cursor, px, panelTop int, muted, line color.Color) {
+	right := r.Width - 12
+	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
+	hline(img, px, right, panelTop+27, r.Foreground)
+
+	y := panelTop + 46
+	ssid = clipText(ssid, (right-px)/7-12)
+	r.drawText(img, ssid, px, y, r.Foreground)
+	tx := px + (len(ssid)+1)*7
+	hline(img, tx, tx+7, y-4, r.Foreground)
+	r.drawText(img, "connected", tx+14, y, r.Accent)
+
+	y += 30
+	r.drawText(img, "Disconnect? The RooK switches back", px, y, r.Foreground)
+	y += 18
+	back := "to its own hotspot."
+	if hotspot != "" {
+		back = "to its own hotspot " + hotspot + "."
+	}
+	r.drawText(img, back, px, y, r.Foreground)
+
+	y += 26
+	x := px
+	for i, label := range []string{"Disconnect", "Cancel"} {
+		w := len(label)*7 + 28
+		bg, fg := line, r.Foreground
+		if i == cursor {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, x+14, y+17, fg)
+		x += w + 12
+	}
+	r.drawText(img, clipText("<- -> choose  A/Enter confirm  B cancel", (right-px)/7), px, r.Height-12, muted)
+}
+
+// drawKnownPanel offers to join a saved network without typing its
+// password again. Connect is the primary button (accent label even when
+// not selected), Cancel the secondary, Retype password sits apart at the
+// right edge. Cursor 0 = Connect, 1 = Cancel, 2 = Retype password.
+func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor, px, panelTop int, muted, line color.Color) {
+	right := r.Width - 12
+	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
+	hline(img, px, right, panelTop+27, r.Foreground)
+
+	y := panelTop + 46
+	ssid = clipText(ssid, (right-px)/7-8)
+	r.drawText(img, ssid, px, y, r.Foreground)
+	tx := px + (len(ssid)+1)*7
+	hline(img, tx, tx+7, y-4, r.Foreground)
+	r.drawText(img, "saved", tx+14, y, r.Accent)
+
+	y += 30
+	r.drawText(img, "The RooK knows this network.", px, y, r.Foreground)
+
+	y += 26
+	x := px
+	for i, label := range []string{"Connect", "Cancel", "Retype password"} {
+		w := len(label)*7 + 28
+		if i == 2 {
+			x = max(x+24, right-w) // set apart from the two dialog buttons
+		}
+		bg, fg := line, r.Foreground
+		if i == 0 {
+			fg = r.Accent
+		}
+		if i == cursor {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, x+14, y+17, fg)
+		x += w + 12
+	}
+	r.drawText(img, clipText("<- -> choose  A/Enter confirm  B cancel", (right-px)/7), px, r.Height-12, muted)
 }
 
 // drawSystemPanel renders the SYSTEM landing view: what the OS is and a
