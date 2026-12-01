@@ -19,7 +19,9 @@
 //	systems[]       {system, filecount}  GAMES group floors
 //	osItems[]       {id, label}          SYSTEM group sub-items
 //	games[]         {name}     right panel when a system is selected
-//	networks[]      {ssid}     right panel when "os:wifi" is selected
+//	networks[]      {ssid, saved, away}  right panel when "os:wifi" is
+//	                           selected; saved → "name *", away (saved,
+//	                           not seen by the scan) → dimmed, "not in range"
 //	wifiMsg / wifiMsgErr       last on-screen join's outcome (os:wifi)
 //	entry           flag       the password keyboard is open (os:wifi)
 //	entrySsid / entryText      the network being joined + typed text
@@ -479,6 +481,15 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			break
 		}
 		note := wifiNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
+		isSet := func(v any, k string) bool {
+			m, _ := v.(map[string]any)
+			s := fmt.Sprint(m[k])
+			return s != "" && s != "0" && s != "false" && s != "<nil>"
+		}
+		for _, n := range asSlice(f["networks"]) {
+			note.saved = append(note.saved, isSet(n, "saved"))
+			note.away = append(note.away, isSet(n, "away"))
+		}
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
@@ -527,11 +538,22 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			y += rowH
 			continue
 		}
+		away := sl.index < len(note.away) && note.away[sl.index]
 		c := r.Secondary // violet: selectable but not selected
+		if away {
+			c = muted // a saved network from another place: dimmed
+		}
 		if focused && sl.index == sel {
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
 		}
-		r.drawText(img, items[sl.index], px, y, c)
+		name := items[sl.index]
+		if sl.index < len(note.saved) && note.saved[sl.index] {
+			name += " *" // saved: joins without a password
+		}
+		r.drawText(img, name, px, y, c)
+		if away {
+			r.drawText(img, "not in range", px+(len(name)+2)*7, y, muted)
+		}
 		if note.current != "" && items[sl.index] == note.current {
 			// The joined network: " - connected" right after its name.
 			tx := px + (len(items[sl.index])+1)*7
@@ -544,11 +566,14 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 }
 
 // wifiNote is the Wi-Fi extras of a panel list: an optional status line
-// above it, and the currently joined network to tag.
+// above it, the currently joined network to tag, and per row whether the
+// network is saved ("name *") and away (saved, not seen by the scan).
 type wifiNote struct {
 	text    string
 	err     bool
 	current string
+	saved   []bool
+	away    []bool
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
