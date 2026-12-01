@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"containerist"
 )
@@ -255,5 +256,27 @@ func TestClassicLongNamesUnchanged(t *testing.T) {
 	}
 	if got != strings.TrimSpace(string(want)) {
 		t.Fatal("classic lists with long names changed: clipping must stay nest-only")
+	}
+}
+
+func TestClipTextCutsOnRunes(t *testing.T) {
+	cases := []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"Pokémon Red Version", 10, "Pokémon..."},
+		{"Pokémon", 7, "Pokémon"}, // 7 runes, 8 bytes: fits
+		{"日本語のゲーム名前です", 8, "日本語のゲ..."},
+		{"plain ascii name here", 10, "plain a..."},
+	}
+	for _, k := range cases {
+		got := clipText(k.in, k.n)
+		if got != k.want {
+			t.Errorf("clipText(%q, %d) = %q, want %q", k.in, k.n, got, k.want)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("clipText(%q, %d) = %q: invalid UTF-8", k.in, k.n, got)
+		}
 	}
 }

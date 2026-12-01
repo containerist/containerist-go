@@ -799,12 +799,14 @@ type listNote struct {
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
 
-// clipText shortens s to at most n characters, marking the cut with "...".
+// clipText shortens s to at most n characters (runes: the 7x13 font draws one
+// cell per rune), marking the cut with "...". It never cuts inside a rune.
 func clipText(s string, n int) string {
-	if len(s) <= n || n < 4 {
+	rs := []rune(s)
+	if len(rs) <= n || n < 4 {
 		return s
 	}
-	return s[:n-3] + "..."
+	return string(rs[:n-3]) + "..."
 }
 
 // drawKeyboardPanel renders the Wi-Fi password keyboard: the network,
