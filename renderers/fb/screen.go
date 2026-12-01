@@ -361,11 +361,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			break
 		}
 		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
-			r.drawDisconnectPanel(img, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), px, panelTop, muted, line)
+			r.drawDisconnectPanel(img, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
 		if ks := readStringField(b.Fields, "knownSsid"); ks != "" {
-			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), px, panelTop, muted, line)
+			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
 		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
@@ -511,6 +511,19 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	return r.Height
 }
 
+// hdrFront is the tower's dark yellow: the active group header and the parked
+// (unfocused) selected floor. The active tab shares it when focus is elsewhere.
+var hdrFront = color.RGBA{0xae, 0x95, 0x00, 0xff}
+
+// choiceHint is the dialog key hint; the tab layout's 226px panel needs a
+// shorter one. Everything else keeps the long text.
+func choiceHint(tabs bool) string {
+	if tabs {
+		return "<-/-> choose  A ok  B cancel"
+	}
+	return "<- -> choose  A/Enter confirm  B cancel"
+}
+
 // applyCopyStatus puts the copy progress line (or the last outcome) on note.
 func applyCopyStatus(b containerist.Block, note *listNote) {
 	if readStringField(b.Fields, "copyActive") != "" {
@@ -545,14 +558,19 @@ func (r *Renderer) drawTabs(img *image.RGBA, tx, tw, y, h int, side string, focu
 		active := (i == 0) == (side != "nest")
 		bg, fg := color.Color(idle), muted
 		if active {
-			bg, fg = r.Accent, r.OnAccent
+			bg, fg = hdrFront, r.OnAccent // parked, like the tower's unfocused selection
+			if focused {
+				bg = r.Accent
+			}
 		}
-		fill(x0, y, x1, y+h, bg)
 		if active && focused {
-			fill(x0, y, x1, y+2, r.Foreground)
-			fill(x0, y+h-2, x1, y+h, r.Foreground)
-			fill(x0, y, x0+2, y+h, r.Foreground)
-			fill(x1-2, y, x1, y+h, r.Foreground)
+			// 2px foreground outline, then a 1px background gap, then the fill:
+			// the gap keeps the outline readable against a light accent.
+			fill(x0, y, x1, y+h, r.Foreground)
+			fill(x0+2, y+2, x1-2, y+h-2, r.Background)
+			fill(x0+3, y+3, x1-3, y+h-3, bg)
+		} else {
+			fill(x0, y, x1, y+h, bg)
 		}
 		r.drawText(img, label, x0+(x1-x0-len(label)*7)/2, y+h-6, fg)
 	}
@@ -604,7 +622,6 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	panelFront := color.RGBA{0x18, 0x18, 0x1e, 0xff} // collapsed-tab front
 	panelSide := color.RGBA{0x10, 0x10, 0x14, 0xff}  // collapsed-tab shaded side
 	panelTopC := color.RGBA{0x24, 0x24, 0x2c, 0xff}  // roof (lit top)
-	hdrFront := color.RGBA{0xae, 0x95, 0x00, 0xff}   // active group header front (dark yellow)
 	hdrSide := color.RGBA{0x6e, 0x5e, 0x00, 0xff}    // its shaded side
 
 	fill := func(x0, y0, x1, y1 int, c color.Color) {
@@ -971,7 +988,7 @@ func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys
 // drawDisconnectPanel asks before leaving the joined network: the rook is
 // single-radio, so disconnecting switches it back to its own hotspot.
 // Two buttons; cursor 0 = Disconnect, 1 = Cancel.
-func (r *Renderer) drawDisconnectPanel(img *image.RGBA, ssid, hotspot string, cursor, px, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawDisconnectPanel(img *image.RGBA, ssid, hotspot string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
 	right := r.Width - 12
 	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
@@ -1004,14 +1021,14 @@ func (r *Renderer) drawDisconnectPanel(img *image.RGBA, ssid, hotspot string, cu
 		r.drawText(img, label, x+14, y+17, fg)
 		x += w + 12
 	}
-	r.drawText(img, clipText("<- -> choose  A/Enter confirm  B cancel", (right-px)/7), px, r.Height-12, muted)
+	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
 }
 
 // drawKnownPanel offers to join a saved network without typing its
 // password again. Connect is the primary button (accent label even when
 // not selected), Cancel the secondary, Retype password sits apart at the
 // right edge. Cursor 0 = Connect, 1 = Cancel, 2 = Retype password.
-func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor, px, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
 	right := r.Width - 12
 	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
@@ -1044,7 +1061,7 @@ func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor, px, pane
 		r.drawText(img, label, x+14, y+17, fg)
 		x += w + 12
 	}
-	r.drawText(img, clipText("<- -> choose  A/Enter confirm  B cancel", (right-px)/7), px, r.Height-12, muted)
+	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
 }
 
 // drawSystemPanel renders the SYSTEM landing view: what the OS is and a

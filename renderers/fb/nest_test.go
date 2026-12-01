@@ -427,7 +427,7 @@ side: "rook"
 ---
 `
 	img := render(t, home, 480, 320)
-	if countIn(img, New().Accent, 20, 30, 95, 70) == 0 {
+	if countIn(img, hdrFront, 20, 30, 95, 70) == 0 {
 		t.Fatal("home: tab row missing")
 	}
 }
@@ -450,4 +450,33 @@ func TestTabsSamplePNGs(t *testing.T) {
 	}
 	write("tabs-rook.png", tabsCTN)
 	write("tabs-nest.png", strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1))
+	write("tabs-replace.png", strings.Replace(strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "right"`, 1), "nest: 1\n", "nest: 1\nreplaceGame: \"Super Mario World.sfc\"\nreplaceCursor: 0\n", 1))
+}
+
+func TestTabsParkedWhenFocusElsewhere(t *testing.T) {
+	r := New()
+	img := render(t, strings.Replace(tabsCTN, `focus: "tabs"`, `focus: "right"`, 1), 480, 320)
+	if countIn(img, r.Accent, 20, 30, 170, 70) != 0 {
+		t.Fatal("unfocused tabs must not use the bright accent")
+	}
+	if countIn(img, hdrFront, 20, 30, 95, 70) == 0 || countIn(img, hdrFront, 95, 30, 170, 70) != 0 {
+		t.Fatal("the active tab should be the parked dark yellow, only on ROOK")
+	}
+	// Focused: outline, 1px dark gap, then the accent fill.
+	foc := render(t, tabsCTN, 480, 320)
+	var y int
+	for y = 30; y < 70 && foc.RGBAAt(40, y) != color.RGBAModel.Convert(r.Foreground).(color.RGBA); y++ {
+	}
+	if foc.RGBAAt(40, y+2) != color.RGBAModel.Convert(r.Background).(color.RGBA) || foc.RGBAAt(40, y+3) != color.RGBAModel.Convert(r.Accent).(color.RGBA) {
+		t.Fatal("focus outline lacks the dark gap before the fill")
+	}
+}
+
+func TestNarrowChoiceHintFits(t *testing.T) {
+	if n := len(choiceHint(true)); n > (480-12-244)/7 {
+		t.Fatalf("narrow hint is %d chars, panel holds %d", n, (480-12-244)/7)
+	}
+	if choiceHint(false) != "<- -> choose  A/Enter confirm  B cancel" {
+		t.Fatal("the wide hint text changed")
+	}
 }
