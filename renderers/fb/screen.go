@@ -20,6 +20,11 @@
 //	osItems[]       {id, label}          SYSTEM group sub-items
 //	games[]         {name}     right panel when a system is selected
 //	networks[]      {ssid}     right panel when "os:wifi" is selected
+//	wifiMsg / wifiMsgErr       last on-screen join's outcome (os:wifi)
+//	entry           flag       the password keyboard is open (os:wifi)
+//	entrySsid / entryText      the network being joined + typed text
+//	entryRow / entryCol        keyboard cursor
+//	keys[]          {label, row}  keyboard keys, row by row (last = actions)
 //	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
 //	osName / osSummary                     SYSTEM-root info panel ("os")
 //
@@ -32,6 +37,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strconv"
 	"strings"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -447,9 +453,25 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	case selected == "os:exit":
 		r.drawExitPanel(img, px, panelTop, muted)
 	case selected == "os:wifi":
-		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line)
+		if readStringField(b.Fields, "entry") != "" {
+			var keys [][]string
+			for _, k := range asSlice(f["keys"]) {
+				row, _ := strconv.Atoi(mstr(k, "row"))
+				for len(keys) <= row {
+					keys = append(keys, nil)
+				}
+				keys[row] = append(keys[row], mstr(k, "label"))
+			}
+			r.drawKeyboardPanel(img, b, keys, px, panelTop, muted, line)
+			break
+		}
+		note := wifiNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
+		if readStringField(b.Fields, "connected") != "" {
+			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
+		}
+		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, panelTop, muted, line, note)
 	default: // a game system
-		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line)
+		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, panelTop, muted, line, wifiNote{})
 	}
 	return r.Height
 }
@@ -459,11 +481,19 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 // centred on the selection with "+N more" indicators at clipped edges.
 // The selected item is yellow when the panel has focus; every selectable
 // item is otherwise violet.
-func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, panelTop int, muted, line color.Color, note wifiNote) {
 	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
 
 	top := panelTop + 44
+	if note.text != "" { // a status line above the list (Wi-Fi join outcome)
+		c := r.Accent
+		if note.err {
+			c = errorRed
+		}
+		r.drawText(img, clipText(note.text, (r.Width-12-px)/7), px, top, c)
+		top += 22
+	}
 	if len(items) == 0 {
 		r.drawText(img, "(empty)", px, top, muted)
 		return
@@ -489,9 +519,89 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
 		}
 		r.drawText(img, items[sl.index], px, y, c)
+		if note.current != "" && items[sl.index] == note.current {
+			// The joined network: " - connected" right after its name.
+			tx := px + (len(items[sl.index])+1)*7
+			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
+			r.drawText(img, "connected", tx+14, y, r.Accent)
+		}
 		hline(img, px, r.Width-12, y+9, line)
 		y += rowH
 	}
+}
+
+// wifiNote is the Wi-Fi extras of a panel list: an optional status line
+// above it, and the currently joined network to tag.
+type wifiNote struct {
+	text    string
+	err     bool
+	current string
+}
+
+var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
+
+// clipText shortens s to at most n characters, marking the cut with "...".
+func clipText(s string, n int) string {
+	if len(s) <= n || n < 4 {
+		return s
+	}
+	return s[:n-3] + "..."
+}
+
+// drawKeyboardPanel renders the Wi-Fi password keyboard: the network,
+// the typed text (shown in clear — it's typed on a d-pad, so the user
+// needs to see mistakes), and the key grid with the cursor key in yellow.
+// Each row's keys split the panel width evenly.
+func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys [][]string, px, panelTop int, muted, line color.Color) {
+	right := r.Width - 12
+	width := right - px
+	r.drawTextLarge(img, "WI-FI PASSWORD", px, panelTop+18, r.Accent)
+	hline(img, px, right, panelTop+27, r.Foreground)
+
+	y := panelTop + 46
+	r.drawText(img, "Network:", px, y, muted)
+	r.drawText(img, clipText(readStringField(b.Fields, "entrySsid"), width/7-9), px+9*7, y, r.Foreground)
+
+	// Input box; when the text overflows, show its tail.
+	y += 12
+	fill := func(x0, y0, x1, y1 int, c color.Color) {
+		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
+	}
+	fill(px, y, right, y+22, line)
+	text := readStringField(b.Fields, "entryText")
+	if max := (width-16)/7 - 1; len(text) > max && max > 0 {
+		text = text[len(text)-max:]
+	}
+	r.drawText(img, text, px+6, y+15, r.Foreground)
+	r.drawText(img, "_", px+6+len(text)*7, y+15, r.Accent)
+	y += 34
+
+	curRow := readIntField(b.Fields, "entryRow")
+	curCol := readIntField(b.Fields, "entryCol")
+	hintY := r.Height - 12
+	kh := 28
+	if len(keys) > 0 {
+		if fit := (hintY - 18 - y) / len(keys); fit < kh {
+			kh = fit
+		}
+	}
+	for ri, row := range keys {
+		if len(row) == 0 {
+			continue
+		}
+		kw := width / len(row)
+		for ci, label := range row {
+			x0 := px + ci*kw
+			bg, fg := line, r.Foreground
+			if ri == curRow && ci == curCol {
+				bg, fg = r.Accent, r.OnAccent
+			}
+			fill(x0+1, y+1, x0+kw-1, y+kh-1, bg)
+			r.drawText(img, label, x0+(kw-len(label)*7)/2, y+kh/2+5, fg)
+		}
+		y += kh
+	}
+	r.drawText(img, clipText("A/Enter type  B/Bksp delete  Start join", width/7), px, hintY, muted)
 }
 
 // drawSystemPanel renders the SYSTEM landing view: what the OS is and a
