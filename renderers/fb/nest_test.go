@@ -524,3 +524,155 @@ func TestNestReplaceSamplePNG(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+const nestFloorCTN = `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+panelIndex: 0
+osItems:
+  - id: "os:nest"
+    label: "Nest connect"
+nests:
+  - name: "Living room"
+    current: 1
+    saved: 1
+  - name: "Attic"
+    saved: 1
+    away: 1
+  - name: "Garage"
+  - name: "Enter address..."
+---
+`
+
+func TestNestFloorListShowsNestsAndMutesAway(t *testing.T) {
+	r := New()
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	img := renderBG(t, nestFloorCTN, 800, 480)
+	if n := countIn(img, r.Accent, 244, 40, 700, 80); n < 40 {
+		t.Fatalf("NEST title missing: %d accent pixels", n)
+	}
+	if n := countIn(img, r.Secondary, 244, 60, 700, 240); n < 40 {
+		t.Fatalf("nest rows missing: %d secondary pixels", n)
+	}
+	away := countIn(img, muted, 244, 60, 700, 240)
+	plain := countIn(renderBG(t, strings.Replace(nestFloorCTN, "    away: 1\n", "", 1), 800, 480), muted, 244, 60, 700, 240)
+	if away-plain < 30 {
+		t.Fatalf("the away row is not muted: %d vs %d muted pixels", away, plain)
+	}
+	// "not found" replaces "not in range" (the away row follows the first row, with its tag).
+	if n := countIn(img, r.Accent, 244, 60, 700, 240); n < 40 {
+		t.Fatalf("connected tag missing: %d", n)
+	}
+}
+
+func TestChoiceDialogFillsTheSelectedButton(t *testing.T) {
+	r := New()
+	accent := color.RGBAModel.Convert(r.Accent).(color.RGBA)
+	ctn := `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+panelIndex: 0
+choiceTitle: "NEST"
+choiceSubject: "Living room"
+choiceTag: "connected"
+choiceText: "Disconnect from this nest?"
+choiceCursor: 1
+choiceButtons:
+  - label: "Disconnect"
+  - label: "Cancel"
+---
+`
+	// panelTop=28; buttons at y=28+46+30+26=130, 26 high; Disconnect is 98 wide from x=244.
+	img := renderBG(t, ctn, 800, 480)
+	if got := img.RGBAAt(244+2, 132); got == accent {
+		t.Fatal("the first button must not be filled when the cursor is on the second")
+	}
+	if got := img.RGBAAt(244+98+12+2, 132); got != accent {
+		t.Fatalf("the selected button is not accent-filled: %v", got)
+	}
+	if n := countIn(img, r.Accent, 244, 40, 700, 60); n < 40 {
+		t.Fatalf("choice title missing: %d", n)
+	}
+	// Cursor 0: the fill moves, and the primary label is no longer accent.
+	img0 := renderBG(t, strings.Replace(ctn, "choiceCursor: 1", "choiceCursor: 0", 1), 800, 480)
+	if img0.RGBAAt(244+2, 132) != accent || img0.RGBAAt(244+98+12+2, 132) == accent {
+		t.Fatal("cursor 0 should fill the first button only")
+	}
+}
+
+const nestKeyboardCTN = `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+panelIndex: 0
+entry: 1
+entrySsid: "10.0.0.5"
+entryText: "nest.local"
+entryRow: 0
+entryCol: 0
+keys:
+  - row: 0
+    label: "a"
+  - row: 0
+    label: "b"
+  - row: 1
+    label: "c"
+---
+`
+
+func TestKeyboardLabelsAreConfigurable(t *testing.T) {
+	def := renderBG(t, nestKeyboardCTN, 800, 480)
+	custom := renderBG(t, strings.Replace(nestKeyboardCTN, "entry: 1\n", "entry: 1\nentryTitle: \"NEST ADDRESS\"\nentryLabel: \"Host:\"\nentryHint: \"A type\"\n", 1), 800, 480)
+	if pixHash(def) == pixHash(custom) {
+		t.Fatal("entryTitle/entryLabel/entryHint were ignored")
+	}
+	// title row (panelTop+18 baseline, large font) differs
+	same := true
+	for x := 244; x < 700 && same; x++ {
+		for y := 28; y < 50; y++ {
+			if def.RGBAAt(x, y) != custom.RGBAAt(x, y) {
+				same = false
+				break
+			}
+		}
+	}
+	if same {
+		t.Fatal("the title row did not change with entryTitle")
+	}
+}
+
+func TestNestFloorSamplePNGs(t *testing.T) {
+	dir := "/private/tmp/claude-501/-Users-k-sites-rook/3335cf69-f2ec-4ee1-820d-70c411bfe30b/scratchpad"
+	if _, err := os.Stat(dir); err != nil || os.Getenv("NEST_PNG") == "" {
+		t.Skip("NEST_PNG not set")
+	}
+	write := func(name, ctn string) {
+		f, err := os.Create(dir + "/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, renderBG(t, ctn, 800, 480)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("nest-floor.png", strings.Replace(nestFloorCTN, "---\n", "nestMsg: \"Could not reach Attic\"\nnestMsgErr: 1\n---\n", 1))
+	write("nest-choice.png", `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+choiceTitle: "NEST"
+choiceSubject: "Living room"
+choiceTag: "saved"
+choiceText: "Connect to this nest?"
+choiceCursor: 0
+choiceButtons:
+  - label: "Connect"
+  - label: "Forget"
+  - label: "Cancel"
+---
+`)
+	write("nest-address.png", strings.Replace(nestKeyboardCTN, "entry: 1\n", "entry: 1\nentryTitle: \"NEST ADDRESS\"\nentryLabel: \"Address:\"\nentryHint: \"A/Enter type  B/Bksp delete  Start connect\"\n", 1))
+}

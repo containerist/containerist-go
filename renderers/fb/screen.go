@@ -347,17 +347,27 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawClonePanel(img, b, px, panelTop, muted, line)
 	case selected == "os:exit":
 		r.drawExitPanel(img, px, panelTop, muted)
+	case selected == "os:nest":
+		if readStringField(b.Fields, "entry") != "" {
+			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
+			break
+		}
+		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			break
+		}
+		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "", awayText: "not found"}
+		for _, n := range asSlice(f["nests"]) {
+			note.saved = append(note.saved, fieldSet(n, "saved"))
+			note.away = append(note.away, fieldSet(n, "away"))
+			if fieldSet(n, "current") {
+				note.current = mstr(n, "name")
+			}
+		}
+		r.drawPanelList(img, "NEST", strSlice(asSlice(f["nests"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
-			var keys [][]string
-			for _, k := range asSlice(f["keys"]) {
-				row, _ := strconv.Atoi(mstr(k, "row"))
-				for len(keys) <= row {
-					keys = append(keys, nil)
-				}
-				keys[row] = append(keys[row], mstr(k, "label"))
-			}
-			r.drawKeyboardPanel(img, b, keys, px, panelTop, muted, line)
+			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
 			break
 		}
 		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
@@ -369,14 +379,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			break
 		}
 		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
-		isSet := func(v any, k string) bool {
-			m, _ := v.(map[string]any)
-			s := fmt.Sprint(m[k])
-			return s != "" && s != "0" && s != "false" && s != "<nil>"
-		}
 		for _, n := range asSlice(f["networks"]) {
-			note.saved = append(note.saved, isSet(n, "saved"))
-			note.away = append(note.away, isSet(n, "away"))
+			note.saved = append(note.saved, fieldSet(n, "saved"))
+			note.away = append(note.away, fieldSet(n, "away"))
 		}
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
@@ -884,7 +889,11 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		r.drawText(img, name, px, y, c)
 		if away {
-			r.drawText(img, "not in range", px+(len(name)+2)*7, y, muted)
+			at := note.awayText
+			if at == "" {
+				at = "not in range"
+			}
+			r.drawText(img, at, px+(len(name)+2)*7, y, muted)
 		}
 		if note.current != "" && items[sl.index] == note.current {
 			// The joined network: " - connected" right after its name.
@@ -905,16 +914,17 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 // network is saved ("name *") and away (saved, not seen by the scan).
 // Games: per row whether it is dimmed (a folder, not a game).
 type listNote struct {
-	text    string
-	err     bool
-	current string
-	saved   []bool
-	away    []bool
-	dimmed  []bool
-	clip    bool    // clip names to the column (nest view only)
-	both    []bool  // game exists on both sides (nest view): a mark at the row's right edge
-	bar     bool    // draw a progress bar under the status line
-	frac    float64 // the bar's fill, 0..1
+	text     string
+	err      bool
+	current  string
+	saved    []bool
+	away     []bool
+	awayText string // the away marker's text; empty = "not in range"
+	dimmed   []bool
+	clip     bool    // clip names to the column (nest view only)
+	both     []bool  // game exists on both sides (nest view): a mark at the row's right edge
+	bar      bool    // draw a progress bar under the status line
+	frac     float64 // the bar's fill, 0..1
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
@@ -929,6 +939,37 @@ func clipText(s string, n int) string {
 	return string(rs[:n-3]) + "..."
 }
 
+// fieldSet reports whether key k of the map v holds a set flag.
+func fieldSet(v any, k string) bool {
+	m, _ := v.(map[string]any)
+	s := fmt.Sprint(m[k])
+	return s != "" && s != "0" && s != "false" && s != "<nil>"
+}
+
+// keyRows groups the keyboard's keys[] ({row, label}) into rows of labels.
+func keyRows(items []any) [][]string {
+	var keys [][]string
+	for _, k := range items {
+		m, _ := k.(map[string]any)
+		rowS, _ := m["row"].(string)
+		label, _ := m["label"].(string)
+		row, _ := strconv.Atoi(rowS)
+		for len(keys) <= row {
+			keys = append(keys, nil)
+		}
+		keys[row] = append(keys[row], label)
+	}
+	return keys
+}
+
+// fieldOr returns the block's string field k, or def when it is empty.
+func fieldOr(b containerist.Block, k, def string) string {
+	if s := readStringField(b.Fields, k); s != "" {
+		return s
+	}
+	return def
+}
+
 // drawKeyboardPanel renders the Wi-Fi password keyboard: the network,
 // the typed text (shown in clear — it's typed on a d-pad, so the user
 // needs to see mistakes), and the key grid with the cursor key in yellow.
@@ -936,11 +977,11 @@ func clipText(s string, n int) string {
 func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys [][]string, px, panelTop int, muted, line color.Color) {
 	right := r.Width - 12
 	width := right - px
-	r.drawTextLarge(img, "WI-FI PASSWORD", px, panelTop+18, r.Accent)
+	r.drawTextLarge(img, fieldOr(b, "entryTitle", "WI-FI PASSWORD"), px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
 
 	y := panelTop + 46
-	r.drawText(img, "Network:", px, y, muted)
+	r.drawText(img, fieldOr(b, "entryLabel", "Network:"), px, y, muted)
 	r.drawText(img, clipText(readStringField(b.Fields, "entrySsid"), width/7-9), px+9*7, y, r.Foreground)
 
 	// Input box; when the text overflows, show its tail.
@@ -982,7 +1023,7 @@ func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys
 		}
 		y += kh
 	}
-	r.drawText(img, clipText("A/Enter type  B/Bksp delete  Start join", width/7), px, hintY, muted)
+	r.drawText(img, clipText(fieldOr(b, "entryHint", "A/Enter type  B/Bksp delete  Start join"), width/7), px, hintY, muted)
 }
 
 // drawDisconnectPanel asks before leaving the joined network: the rook is
@@ -1062,6 +1103,47 @@ func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor int, hint
 		x += w + 12
 	}
 	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
+}
+
+// drawChoicePanel is the generic choice dialog (Nest connect): the layout of
+// drawKnownPanel with caller-supplied title, subject, tag, sentence and
+// buttons. The first button keeps an accent label while not selected; the
+// selected one is accent-filled.
+func (r *Renderer) drawChoicePanel(img *image.RGBA, title, subject, tag, text string, buttons []string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+	right := r.Width - 12
+	cols := (right - px) / 7
+	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
+	hline(img, px, right, panelTop+27, r.Foreground)
+
+	y := panelTop + 46
+	subject = clipText(subject, cols-len(tag)-3)
+	r.drawText(img, subject, px, y, r.Foreground)
+	if tag != "" {
+		tx := px + (len(subject)+1)*7
+		hline(img, tx, tx+7, y-4, r.Foreground)
+		r.drawText(img, tag, tx+14, y, r.Accent)
+	}
+
+	y += 30
+	r.drawText(img, clipText(text, cols), px, y, r.Foreground)
+
+	y += 26
+	x := px
+	for i, label := range buttons {
+		label = clipText(label, cols-4)
+		w := len(label)*7 + 28
+		bg, fg := line, r.Foreground
+		if i == 0 {
+			fg = r.Accent
+		}
+		if i == cursor {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, x+14, y+17, fg)
+		x += w + 12
+	}
+	r.drawText(img, clipText(hint, cols), px, r.Height-12, muted)
 }
 
 // drawSystemPanel renders the SYSTEM landing view: what the OS is and a
