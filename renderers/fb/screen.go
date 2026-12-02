@@ -483,7 +483,8 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	c3x, c3r := r.Width/2+8, nestTx-depth-14
 	title := strings.ToUpper(selected)
 
-	cartNote, nestNote := listNote{clip: true}, listNote{clip: true}
+	cartNote := listNote{clip: true, source: "CARTRIDGE", sourceOn: focus == "left" || focus == "right"}
+	nestNote := listNote{clip: true, source: "NEST", sourceOn: focus == "nest" || focus == "nestTower"}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
 		cartItems = append(cartItems, mstr(g, "name"))
@@ -513,6 +514,12 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		if loading {
 			msg = "loading nest..."
 		}
+		var sc color.Color = muted
+		if nestNote.sourceOn {
+			sc = r.Accent
+		}
+		r.drawTextLarge(img, "NEST", c3x, panelTop, sc)
+		draw.Draw(img, image.Rect(c3x, panelTop+6, c3r, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
 		r.drawText(img, msg, c3x+(c3r-c3x-len(msg)*7)/2, r.Height/2, muted)
 	} else {
 		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
@@ -839,23 +846,47 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x int, 
 // The selected item is yellow when the panel has focus; every selectable
 // item is otherwise violet.
 func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, sel int, focused bool, px, pr, panelTop int, muted, line color.Color, note listNote) {
-	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
-	hline(img, px, pr, panelTop+27, r.Foreground)
-
 	top := panelTop + 44
-	if note.text != "" { // a status line above the list (Wi-Fi join outcome)
+	if note.source != "" {
+		// Nest view: the source names the column (CARTRIDGE / NEST) on the top
+		// line, bright while its list or tower has focus; the folder sits
+		// under it, small, with its item count.
+		var sc color.Color = muted
+		if note.sourceOn {
+			sc = r.Accent
+		}
+		r.drawTextLarge(img, note.source, px, panelTop, sc)
+		draw.Draw(img, image.Rect(px, panelTop+6, pr, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
+		r.drawText(img, title, px, panelTop+26, r.Foreground)
+		count := fmt.Sprintf("%d", len(items))
+		r.drawText(img, count, pr-len(count)*7, panelTop+26, muted)
+		hline(img, px, pr, panelTop+33, line)
+		top = panelTop + 52
+	} else {
+		r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
+		hline(img, px, pr, panelTop+27, r.Foreground)
+	}
+
+	// The status line (Wi-Fi / nest outcome, copy progress) sits at the
+	// bottom of the column, under a rule, clear of the footer line. The nest
+	// view reserves its room even when empty, so the list never jumps.
+	bottom := r.Height - 12
+	if note.text != "" || note.source != "" {
+		bottom = r.Height - 60
+	}
+	if note.text != "" {
+		sy := r.Height - 38
+		hline(img, px, pr, sy-18, line)
 		c := r.Accent
 		if note.err {
 			c = errorRed
 		}
-		r.drawText(img, clipText(note.text, (pr-px)/7), px, top, c)
-		top += 22
+		r.drawText(img, clipText(note.text, (pr-px)/7), px, sy, c)
 		if note.bar {
 			w := pr - px
 			filled := int(float64(w) * note.frac)
-			draw.Draw(img, image.Rect(px, top-4, px+w, top-1), &image.Uniform{line}, image.Point{}, draw.Src)
-			draw.Draw(img, image.Rect(px, top-4, px+filled, top-1), &image.Uniform{r.Accent}, image.Point{}, draw.Src)
-			top += 6
+			draw.Draw(img, image.Rect(px, sy+5, px+w, sy+8), &image.Uniform{line}, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(px, sy+5, px+filled, sy+8), &image.Uniform{r.Accent}, image.Point{}, draw.Src)
 		}
 	}
 	if len(items) == 0 {
@@ -863,7 +894,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		return
 	}
 	const rowH = 22
-	win := (r.Height - 12 - top) / rowH
+	win := (bottom - top) / rowH
 	if win < 1 {
 		win = 1
 	}
@@ -932,6 +963,8 @@ type listNote struct {
 	both      []bool  // game exists on both sides (nest view): a mark at the row's right edge
 	bar       bool    // draw a progress bar under the status line
 	frac      float64 // the bar's fill, 0..1
+	source    string  // nest view: the column's source (CARTRIDGE / NEST) above the folder
+	sourceOn  bool    // the source's list or tower has focus
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}

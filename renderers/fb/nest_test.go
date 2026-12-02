@@ -412,7 +412,7 @@ func TestTabsReplaceAndCopyFitNarrowPanel(t *testing.T) {
 		t.Fatal("replace dialog buttons missing in the narrow panel")
 	}
 	msg := render(t, strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\ncopyMsg: \"copy failed\"\ncopyMsgErr: 1\n", 1), 480, 320)
-	if countIn(msg, errorRed, 244, 40, 470, 120) == 0 {
+	if countIn(msg, errorRed, 244, 320-60, 470, 320-24) == 0 { // the status line sits at the column bottom
 		t.Fatal("copy error line missing")
 	}
 }
@@ -779,5 +779,33 @@ nests:
 	}
 	if b0 <= a1 {
 		t.Fatalf("current: 1 on the second row tags y %d..%d, not below the first row's %d..%d", b0, b1, a0, a1)
+	}
+}
+
+func TestNestColumnsNameTheirSourceAndKeepStatusAtTheBottom(t *testing.T) {
+	r := New()
+	// Columns at 800 wide: cartridge [160, 392), nest [408, 640).
+	cart := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "right"`, 1), 800, 480)
+	if countIn(cart, r.Accent, 160, 0, 392, 25) == 0 {
+		t.Fatal("focused cartridge column: CARTRIDGE not bright on the top line")
+	}
+	if countIn(cart, r.Accent, 408, 0, 640, 25) != 0 {
+		t.Fatal("unfocused nest column: NEST should be muted")
+	}
+	nst := render(t, nestCTN, 800, 480)
+	if countIn(nst, r.Accent, 408, 0, 640, 25) == 0 || countIn(nst, r.Accent, 160, 0, 392, 25) != 0 {
+		t.Fatal("focus on nest: only NEST should be bright")
+	}
+	// Copy progress (copyFrom cart) goes to the bottom of the nest column,
+	// never the list's first row.
+	if countIn(nst, r.Accent, 408, 480-60, 640, 480-24) == 0 {
+		t.Fatal("copy status missing at the bottom of the nest column")
+	}
+	done := render(t, strings.Replace(strings.Replace(nestCTN, "copyActive: 1\n", "copyMsg: \"copied X to nest\"\n", 1), `focus: "nest"`, `focus: "right"`, 1), 800, 480)
+	if countIn(done, r.Accent, 408, 480-60, 640, 480-24) == 0 {
+		t.Fatal("copy outcome missing at the bottom of the nest column")
+	}
+	if countIn(done, r.Accent, 408, 30, 640, 90) != 0 { // the whole head of the (unfocused) nest column
+		t.Fatal("first list row of the nest column must hold a game, not the status")
 	}
 }
