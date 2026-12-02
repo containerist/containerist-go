@@ -951,25 +951,31 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if sl.index < len(note.saved) && note.saved[sl.index] {
 			name += " *" // saved: joins without a password
 		}
-		if note.clip { // nest view: columns are narrow; the classic list is unclipped
-			name = clipText(name, (pr-px)/7-2)
+		// A list that marks "on both sides" leads every row with a gutter: the
+		// mark sits there, so it reads as the row's, not the next column's.
+		nx := px
+		if len(note.both) > 0 {
+			nx = px + 12
 		}
-		r.drawText(img, name, px, y, c)
+		if note.clip { // nest view: columns are narrow; the classic list is unclipped
+			name = clipText(name, (pr-nx)/7-2)
+		}
+		r.drawText(img, name, nx, y, c)
 		if away {
 			at := note.awayText
 			if at == "" {
 				at = "not in range"
 			}
-			r.drawText(img, at, px+(len(name)+2)*7, y, muted)
+			r.drawText(img, at, nx+(len(name)+2)*7, y, muted)
 		}
 		if sl.index < len(note.currentAt) && note.currentAt[sl.index] || note.current != "" && items[sl.index] == note.current {
 			// The joined network: " - connected" right after its name.
-			tx := px + (len(items[sl.index])+1)*7
+			tx := nx + (len(items[sl.index])+1)*7
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
 			r.drawText(img, "connected", tx+14, y, r.Accent)
 		}
 		if sl.index < len(note.both) && note.both[sl.index] {
-			draw.Draw(img, image.Rect(pr-7, y-8, pr-2, y-3), &image.Uniform{r.Secondary}, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(px, y-8, px+5, y-3), &image.Uniform{r.Secondary}, image.Point{}, draw.Src)
 		}
 		hline(img, px, pr, y+9, line)
 		y += rowH
@@ -990,7 +996,7 @@ type listNote struct {
 	awayText  string // the away marker's text; empty = "not in range"
 	dimmed    []bool
 	clip      bool    // clip names to the column (nest view only)
-	both      []bool  // game exists on both sides (nest view): a mark at the row's right edge
+	both      []bool  // game exists on both sides (nest view): a mark leading the row
 	bar       bool    // draw a progress bar under the status line
 	frac      float64 // the bar's fill, 0..1
 	source    string  // nest view: the column's source (CARTRIDGE / NEST) above the folder

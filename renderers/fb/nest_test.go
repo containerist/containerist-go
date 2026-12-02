@@ -973,3 +973,26 @@ func TestNestColumnsNameTheirSourceAndKeepStatusAtTheBottom(t *testing.T) {
 		t.Fatal("first list row of the nest column must hold a game, not the status")
 	}
 }
+
+// The "on both sides" mark leads its row (K, 2026-12-02): at the right edge
+// the cartridge list's mark read as part of the NEST list beside it. Lists
+// with marks indent every name so the names stay aligned.
+func TestBothMarkLeadsTheRow(t *testing.T) {
+	sec := color.RGBAModel.Convert(New().Secondary).(color.RGBA)
+	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "left"`, 1), 800, 480)
+	for _, col := range []struct {
+		name   string
+		px, pr int
+	}{{"cartridge", 218, 495}, {"nest", 511, 788}} {
+		if n := countIn(img, sec, col.pr-10, 40, col.pr, 420); n != 0 {
+			t.Errorf("%s: %d mark pixels at the right edge", col.name, n)
+		}
+		if n := countIn(img, sec, col.px, 40, col.px+6, 420); n == 0 {
+			t.Errorf("%s: no mark at the row's start", col.name)
+		}
+		// names start after the mark's gutter: nothing between mark and name
+		if n := countIn(img, sec, col.px+6, 40, col.px+12, 420); n != 0 {
+			t.Errorf("%s: %d pixels in the gutter after the mark", col.name, n)
+		}
+	}
+}
