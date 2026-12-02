@@ -50,16 +50,20 @@
 //	choiceButtons[] {label}  dialog buttons, left to right (Cancel last); the
 //	                         dialog is open when this is non-empty
 //	choiceCursor    int      selected button index
-//	nest            flag     four-column view: cartridge tower | cartridge games |
-//	                         nest games | nest tower (needs a canvas ≥ 640 wide)
-//	nestOffline / nestLoading  flags  the nest tower greys out / shows "loading"
+//	nest            flag     three-column view: one tower | cartridge games |
+//	                         nest games (needs a canvas ≥ 640 wide)
+//	nestOffline / nestLoading  flags  the nest side is unknown: the nest list
+//	                         shows "nest offline" / "loading nest..." and the
+//	                         floors drop their nest mark
 //	nestIndex       int      selected item within the nest list
-//	linked[]        {system, cart, nest}  the shared floor list; a missing
-//	                         side draws an empty slot
+//	linked[]        {system, cart, nest}  the floor list; each floor carries two
+//	                         marks (cartridge, nest): filled = that side has the
+//	                         system, outlined = it lacks it. A floor neither side
+//	                         has is greyed out.
 //	games[].both / nestGames[]{name, both}  "on both sides" mark
 //	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
-//	focus           also "nest" (nest list) | "nestTower" | "tabs"
+//	focus           also "nest" (nest list) | "tabs"
 //	tabs / side     flag / "rook"|"nest"  narrow canvas (<640) with nest: a ROOK | NEST
 //	                         tab row over the tower; the panel shows the side's list
 //
@@ -97,17 +101,19 @@ const (
 // towerFloor is one navigable floor's identity + display label.
 type towerFloor struct {
 	ID, Label string
-	Missing   bool // linked floor this side doesn't have (nest view)
+	Missing   bool   // linked floor neither side has (nest view)
+	Marks     []bool // nest view: per side (cartridge, then nest), has the system; nil = no marks
 }
 
 // towerRow is one rendered layer of the tower.
 type towerRow struct {
 	kind             int
 	label            string
-	missing          bool // linked floor this side lacks: drawn as an empty slot
-	active           bool // the selected floor (bright yellow)
-	open             bool // active group's header (dark yellow) vs collapsed tab (grey)
-	hint             int  // collapsed-tab chevron: -1 opens above, +1 opens below
+	missing          bool   // linked floor neither side has: drawn as an empty slot
+	marks            []bool // presence marks (see towerFloor.Marks)
+	active           bool   // the selected floor (bright yellow)
+	open             bool   // active group's header (dark yellow) vs collapsed tab (grey)
+	hint             int    // collapsed-tab chevron: -1 opens above, +1 opens below
 	moreDir, moreCnt int
 }
 
@@ -213,7 +219,7 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) 
 			}
 		}
 		sysRow := func(i int) towerRow {
-			return towerRow{kind: kItem, label: strings.ToUpper(systems[i].Label), active: systems[i].ID == selected, missing: systems[i].Missing}
+			return towerRow{kind: kItem, label: strings.ToUpper(systems[i].Label), active: systems[i].ID == selected, missing: systems[i].Missing, marks: systems[i].Marks}
 		}
 		win := make([]towerRow, 0, gamesWindow)
 		for _, sl := range windowList(n, sel, gamesWindow) {
@@ -288,14 +294,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	nestData := tabs && readStringField(b.Fields, "nest") != ""
 	var systems []towerFloor
 	if nestData {
-		for _, s := range asSlice(f["linked"]) {
-			name := mstr(s, "system")
-			have := mstr(s, "cart")
-			if nestSide {
-				have = mstr(s, "nest")
-			}
-			systems = append(systems, towerFloor{ID: name, Label: name, Missing: have == ""})
-		}
+		systems = linkedFloors(b)
 		if nestSide {
 			gamesLabel = "NEST"
 		}
@@ -450,9 +449,37 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	return r.Height
 }
 
-// drawNestScreen renders the four-column view: the cartridge tower, its
-// games, nest's games, and the nest tower mirrored on the right. Both towers
-// share one linked floor list (spec decision 8).
+// linkedFloors reads the nest view's linked floor list. Each floor carries
+// its presence marks: cartridge, then nest — only the cartridge's while the
+// nest side is unknown (offline / loading). A floor is greyed (Missing) only
+// when no known side has it.
+func linkedFloors(b containerist.Block) []towerFloor {
+	f, _ := b.Fields.(map[string]any)
+	linked, _ := f["linked"].([]any)
+	nestKnown := readStringField(b.Fields, "nestOffline") == "" && readStringField(b.Fields, "nestLoading") == ""
+	var out []towerFloor
+	for _, s := range linked {
+		name, cart, nst := fieldStr(s, "system"), fieldSet(s, "cart"), fieldSet(s, "nest")
+		marks := []bool{cart}
+		if nestKnown {
+			marks = append(marks, nst)
+		}
+		out = append(out, towerFloor{ID: name, Label: name, Missing: !cart && !(nestKnown && nst), Marks: marks})
+	}
+	return out
+}
+
+// fieldStr reads key k of the map v as a string ("" when absent).
+func fieldStr(v any, k string) string {
+	m, _ := v.(map[string]any)
+	s, _ := m[k].(string)
+	return s
+}
+
+// drawNestScreen renders the three-column view: one tower (the normal
+// screen's geometry, its floors marked cartridge / nest), the cartridge's
+// games, and nest's games. The tower is the linked floor list (spec
+// decision 8).
 func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int) int {
 	f, _ := b.Fields.(map[string]any)
 	selected := readStringField(b.Fields, "selected")
@@ -460,46 +487,30 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
 	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
 	asSlice := func(v any) []any { s, _ := v.([]any); return s }
-	mstr := func(v any, k string) string {
-		m, _ := v.(map[string]any)
-		s, _ := m[k].(string)
-		return s
-	}
+	mstr := fieldStr
 
-	const tw, depth, floorH, margin = 110, 24, 30, 12
-	var cartFloors, nestFloors []towerFloor
-	for _, s := range asSlice(f["linked"]) {
-		name := mstr(s, "system")
-		cartFloors = append(cartFloors, towerFloor{ID: name, Label: name, Missing: mstr(s, "cart") == ""})
-		nestFloors = append(nestFloors, towerFloor{ID: name, Label: name, Missing: mstr(s, "nest") == ""})
-	}
+	// The tower sits where the normal screen has it; the footer keeps the
+	// nest view's margin.
+	const tx, tw, depth, floorH, margin, gutter = 20, 150, 34, 30, 12, 8
 	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
 	if gamesLabel == "" {
 		gamesLabel = "GAMES"
 	}
-	cartRows := buildTowerRows(selected, gamesLabel, cartFloors, nil)
-	nestRows := buildTowerRows(selected, "NEST", nestFloors, nil)
-	nestRows[len(nestRows)-1] = towerRow{kind: kEmpty} // no SYSTEM tab on nest
+	rows := buildTowerRows(selected, gamesLabel, linkedFloors(b), nil)
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
-	if offline || loading {
-		for i := 1; i < len(nestRows); i++ {
-			nestRows[i] = towerRow{kind: kEmpty}
-		}
-	}
 
-	r.drawTower(img, cartRows, towerGeom{tx: margin, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
-	nestTx := r.Width - margin - tw
-	r.drawTower(img, nestRows, towerGeom{tx: nestTx, tw: tw, floorH: floorH, depth: depth, mirror: true}, focus != "nestTower", muted, line)
+	r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
 
-	// The two lists between the towers.
+	// The two lists share the width right of the tower evenly.
 	panelTop := top - 12
-	c2x, c2r := margin+tw+depth+14, r.Width/2-8
-	c3x, c3r := r.Width/2+8, nestTx-depth-14
+	c2x, c3r := tx+tw+depth+14, r.Width-margin
+	mid := (c2x + c3r) / 2
+	c2r, c3x := mid-gutter, mid+gutter
 	title := strings.ToUpper(selected)
 
 	cartNote := listNote{clip: true, source: "CARTRIDGE", sourceOn: focus == "left" || focus == "right"}
-	nestNote := listNote{clip: true, source: "NEST", sourceOn: focus == "nest" || focus == "nestTower"}
+	nestNote := listNote{clip: true, source: "NEST", sourceOn: focus == "nest"}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
 		cartItems = append(cartItems, mstr(g, "name"))
@@ -632,13 +643,21 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 }
 
 // towerGeom places a tower: front rectangle at [tx, tx+tw), floorH per
-// layer, a side plane `depth` wide sheared 2:1. mirror puts the side plane
-// on the LEFT (the nest tower on the right of the screen faces inward).
+// layer, a side plane `depth` wide sheared 2:1 on its right.
 type towerGeom struct {
 	tx, tw, floorH, depth int
-	mirror                bool
 	dy                    int // shift the whole tower down (room for the tab row)
 }
+
+// Presence marks (nest view): small squares just left of the chevron,
+// cartridge first. markX is the cartridge mark's offset left of the front's
+// right edge; the chevron sits at fr-16.
+const (
+	markSize = 6
+	markGap  = 4
+	markX    = 36 // fr-36: cartridge mark; fr-26: nest mark; ends fr-20
+	markDY   = 12 // from the floor's top: centred on the label's capitals
+)
 
 // drawTower draws the cartridge as an isometric tower: front rectangle + a
 // side plane sheared up 2:1 (depth) + a top face (roof). It is top-anchored
@@ -671,16 +690,8 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	towerTop = (r.Height-boundingH)/2 + depth/2 + g.dy
 	towerBot = towerTop + len(rows)*floorH
 
-	sx := func(x, i int) int { // the i-th column of a receding edge from x
-		if g.mirror {
-			return x - i
-		}
-		return x + i
-	}
-	sideX := fr // the side plane starts at the front's right edge…
-	if g.mirror {
-		sideX = tx - 1 // …or, mirrored, its left edge
-	}
+	sx := func(x, i int) int { return x + i } // the i-th column of a receding edge from x
+	sideX := fr                               // the side plane starts at the front's right edge
 	// sideBand fills the side parallelogram for a front band [yA,yB).
 	sideBand := func(yA, yB int, c color.Color) {
 		for i := 0; i <= depth; i++ {
@@ -708,7 +719,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	rowSide := func(rw towerRow) color.Color {
 		switch {
 		case rw.kind == kItem && rw.missing:
-			return darkSide // this side lacks the floor: never lit, even when selected
+			return darkSide // neither side has the floor: never lit, even when selected
 		case rw.active && parked:
 			return hdrSide // parked selection (focus is elsewhere)
 		case rw.active:
@@ -735,7 +746,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		var front, txt color.Color
 		switch {
 		case rw.kind == kItem && rw.missing:
-			// linked floor this side lacks: muted, even when selected (the
+			// linked floor neither side has: muted, even when selected (the
 			// selection is shown by an accent outline below)
 			front, txt = r.Background, muted
 		case rw.active && parked:
@@ -760,18 +771,10 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 			fill(tx+1, y0+2, tx+2, y0+floorH, r.Accent)
 			fill(fr-2, y0+2, fr-1, y0+floorH, r.Accent)
 		}
-		lx := tx + 14 // label x; the mirrored tower leaves room for its "<"
-		if g.mirror {
-			lx = tx + 22
-		}
+		lx := tx + 14 // label x
 		chevron := func() {
-			if g.mirror {
-				r.drawText(img, "<", tx+6, y0+20, txt)
-				r.drawText(img, "<", tx+7, y0+20, txt) // faux-bold chevron
-				return
-			}
 			r.drawText(img, ">", fr-16, y0+20, txt)
-			r.drawText(img, ">", fr-15, y0+20, txt)
+			r.drawText(img, ">", fr-15, y0+20, txt) // faux-bold chevron
 		}
 		switch rw.kind {
 		case kEmpty:
@@ -789,7 +792,23 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 				tri(fr-22, y0+13, rw.hint, muted)
 			}
 		case kItem:
-			r.drawText(img, rw.label, lx, y0+20, txt)
+			label := rw.label
+			if len(rw.marks) > 0 {
+				// the marks and chevron win: the label stops markGap short of them
+				label = clipText(label, (fr-markX-markGap-lx)/7)
+				for i, has := range rw.marks {
+					mx, my := fr-markX+i*(markSize+markGap), y0+markDY
+					if has {
+						fill(mx, my, mx+markSize, my+markSize, txt)
+						continue
+					}
+					fill(mx, my, mx+markSize, my+1, muted)
+					fill(mx, my+markSize-1, mx+markSize, my+markSize, muted)
+					fill(mx, my, mx+1, my+markSize, muted)
+					fill(mx+markSize-1, my, mx+markSize, my+markSize, muted)
+				}
+			}
+			r.drawText(img, label, lx, y0+20, txt)
 			if rw.active && !rw.missing {
 				chevron()
 			}
@@ -801,15 +820,11 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	lhline(tx, fr, towerBot, line)
 	fill(tx, towerTop, tx+1, towerBot, line)
 	fill(fr-1, towerTop, fr, towerBot, line)
-	far := fr - 1 // the front edge opposite the side plane
-	if !g.mirror {
-		far = tx
-	}
 	diagFrom(sideX, towerTop, line)
 	diagFrom(sideX, towerBot-1, line)
-	diagFrom(far, towerTop, line)
+	diagFrom(tx, towerTop, line)
 	backX := sx(sideX, depth) // the side plane's back edge
-	lhline(min(sx(tx, depth), sx(fr, depth)), max(sx(tx, depth), sx(fr, depth)), towerTop-depth/2, line)
+	lhline(sx(tx, depth), sx(fr, depth), towerTop-depth/2, line)
 	fill(backX, towerTop-depth/2, backX+1, towerBot-depth/2, line)
 	return towerTop, towerBot
 }

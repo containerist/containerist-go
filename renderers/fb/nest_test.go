@@ -103,20 +103,181 @@ copyTotal: 100
 ---
 `
 
-func TestNestLayoutDrawsTheRightTower(t *testing.T) {
-	// Focus on the nest tower: its selected floor is drawn in the accent colour.
-	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "nestTower"`, 1), 800, 480)
-	accent := color.RGBAModel.Convert(New().Accent).(color.RGBA)
-	found := false
-	for x := 800 - 12 - 110; x < 800-12; x++ {
-		for y := 60; y < 440; y++ {
-			if img.RGBAAt(x, y) == accent {
-				found = true
-			}
+// roofC is the tower roof's colour: only a tower draws it.
+var roofC = color.RGBA{0x24, 0x24, 0x2c, 0xff}
+
+func TestNestLayoutHasNoRightTower(t *testing.T) {
+	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "left"`, 1), 800, 480)
+	if countIn(img, roofC, 0, 0, 250, 480) == 0 {
+		t.Fatal("control: the cartridge tower's roof is missing")
+	}
+	if n := countIn(img, roofC, 250, 0, 800, 480); n != 0 {
+		t.Fatalf("a tower is drawn right of the cartridge tower: %d roof pixels", n)
+	}
+}
+
+// The wide nest view's tower has the normal screen's geometry: tx 20, tw 150,
+// depth 34; towerTop = (480-(7*30+17))/2+17 = 143, towerBot = 143+210 = 353.
+func TestNestTowerHasTheNormalGeometry(t *testing.T) {
+	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
+	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "left"`, 1), 800, 480)
+	for _, y := range []int{150, 250, 350} {
+		if got := img.RGBAAt(169, y); got != line {
+			t.Fatalf("no front right edge at x 169, y %d: %v", y, got)
+		}
+		if got := img.RGBAAt(20, y); got != line {
+			t.Fatalf("no front left edge at x 20, y %d: %v", y, got)
 		}
 	}
-	if !found {
-		t.Fatal("no selected floor drawn in the right-hand nest tower")
+	// the side plane's back edge: x = 170+34 = 204, from towerTop-17
+	if got := img.RGBAAt(204, 200); got != line {
+		t.Fatalf("no side-plane back edge at x 204: %v", got)
+	}
+}
+
+func TestNestListsAreWider(t *testing.T) {
+	r := New()
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	accent := color.RGBAModel.Convert(r.Accent).(color.RGBA)
+	// The source rule (panelTop+6..+8 = y 34..35) spans each list's width:
+	// cartridge [218, 495), nest [511, 788). Before: [160, 392) and [408, 640).
+	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "right"`, 1), 800, 480)
+	for _, x := range []int{218, 400, 494} {
+		if got := img.RGBAAt(x, 34); got != accent {
+			t.Fatalf("cartridge rule missing at x %d: %v", x, got)
+		}
+	}
+	if got := img.RGBAAt(500, 34); got == accent {
+		t.Fatal("cartridge rule runs into the gutter")
+	}
+	for _, x := range []int{511, 700, 787} {
+		if got := img.RGBAAt(x, 34); got != muted {
+			t.Fatalf("nest rule missing at x %d: %v", x, got)
+		}
+	}
+}
+
+// marksCTN has a nest-only (c64), a cart-only (nes) and a shared (snes)
+// floor. Rows: header y 143..173, c64 173..203, nes 203..233, snes 233..263.
+// Marks: cartridge x [134,140), nest x [144,150), y [y0+12, y0+18).
+const marksCTN = `CTN: screen-systems
+selected: "snes"
+name: "games"
+focus: "left"
+nest: 1
+linked:
+  - system: "c64"
+    nest: 1
+  - system: "nes"
+    cart: 1
+  - system: "snes"
+    cart: 1
+    nest: 1
+---
+`
+
+const markCartX, markNestX = 134, 144 // markDY (12) is the renderer's
+
+// markAt reports a mark's look at (x, y0+markDY): "filled" (centre in c),
+// "outline" (muted border, hollow centre) or "none".
+func markAt(img *image.RGBA, x, y0 int, c color.Color) string {
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	want := color.RGBAModel.Convert(c).(color.RGBA)
+	y := y0 + markDY
+	switch {
+	case img.RGBAAt(x+2, y+2) == want && img.RGBAAt(x+3, y+3) == want && img.RGBAAt(x, y) == want && img.RGBAAt(x+5, y+5) == want:
+		return "filled"
+	case img.RGBAAt(x, y) == muted && img.RGBAAt(x+5, y+5) == muted && img.RGBAAt(x+2, y+2) != muted:
+		return "outline"
+	}
+	return "none"
+}
+
+func TestNestFloorsShowTwoMarks(t *testing.T) {
+	r := New()
+	img := renderBG(t, marksCTN, 800, 480)
+	cases := []struct {
+		name       string
+		y0         int
+		cart, nest string
+		c          color.Color
+	}{
+		{"c64 (nest only)", 173, "outline", "filled", r.Foreground},
+		{"nes (cart only)", 203, "filled", "outline", r.Foreground},
+		{"snes (both, selected)", 233, "filled", "filled", r.OnAccent},
+	}
+	for _, k := range cases {
+		if got := markAt(img, markCartX, k.y0, k.c); got != k.cart {
+			t.Errorf("%s: cartridge mark %s, want %s", k.name, got, k.cart)
+		}
+		if got := markAt(img, markNestX, k.y0, k.c); got != k.nest {
+			t.Errorf("%s: nest mark %s, want %s", k.name, got, k.nest)
+		}
+	}
+}
+
+func TestNestFloorsAreNotGreyedWhenOneSideHasThem(t *testing.T) {
+	r := New()
+	img := renderBG(t, marksCTN, 800, 480)
+	// c64 (nest only) and nes (cart only): normal foreground labels.
+	for _, y0 := range []int{173, 203} {
+		if countIn(img, r.Foreground, 34, y0+5, 130, y0+25) == 0 {
+			t.Fatalf("floor at y %d is greyed out", y0)
+		}
+	}
+}
+
+func TestNestOfflineDrawsOnlyTheCartridgeMark(t *testing.T) {
+	r := New()
+	for _, flag := range []string{"nestOffline", "nestLoading"} {
+		img := renderBG(t, strings.Replace(marksCTN, "nest: 1\n", "nest: 1\n"+flag+": 1\n", 1), 800, 480)
+		if got := markAt(img, markCartX, 203, r.Foreground); got != "filled" {
+			t.Fatalf("%s: nes cartridge mark %s, want filled", flag, got)
+		}
+		if got := markAt(img, markNestX, 203, r.Foreground); got != "none" {
+			t.Fatalf("%s: nes nest mark %s, want none", flag, got)
+		}
+	}
+}
+
+func TestPlainScreenHasNoMarks(t *testing.T) {
+	r := New()
+	plain := `CTN: screen-systems
+selected: "snes"
+name: "games"
+focus: "left"
+systems:
+  - system: "nes"
+  - system: "snes"
+---
+`
+	img := renderBG(t, plain, 800, 480)
+	// nes is row 1 (y 173..203) here.
+	if got := markAt(img, markCartX, 173, r.Foreground); got != "none" {
+		t.Fatalf("plain screen draws a cartridge mark: %s", got)
+	}
+}
+
+func TestLongFloorLabelStopsBeforeTheMarks(t *testing.T) {
+	r := New()
+	ctn := strings.Replace(marksCTN, `system: "nes"`, `system: "mame-libretro-extra"`, 1)
+	img := renderBG(t, ctn, 800, 480)
+	// The label stops at least 4px before the cartridge mark (x 134); the
+	// unclipped 19-char label would run to x 167.
+	if n := countIn(img, r.Foreground, 126, 203+3, markCartX, 203+30); n != 0 {
+		t.Fatalf("label runs into the marks: %d foreground pixels in x 126..134", n)
+	}
+	if got := markAt(img, markCartX, 203, r.Foreground); got != "filled" {
+		t.Fatalf("the cartridge mark is %s under a long label", got)
+	}
+	// MAME-LIBRETRO (13 chars) fits whole.
+	full := renderBG(t, strings.Replace(marksCTN, `system: "nes"`, `system: "mame-libretro"`, 1), 800, 480)
+	cut := renderBG(t, strings.Replace(marksCTN, `system: "nes"`, `system: "mame-libretrX"`, 1), 800, 480)
+	if pixHash(full) == pixHash(cut) {
+		t.Fatal("control: different labels render the same")
+	}
+	if countIn(full, r.Foreground, 34+12*7, 203+5, 34+13*7, 203+25) == 0 {
+		t.Fatal("MAME-LIBRETRO lost its last letter")
 	}
 }
 
@@ -156,36 +317,33 @@ focus: "left"
 nest: 1
 linked:
   - system: "c64"
-    nest: 1
   - system: "snes"
     cart: 1
     nest: 1
-nestGames:
-  - name: "Boulder Dash.d64"
 ---
 `
 
+// A floor neither side has (shouldn't happen in the linked list) is greyed,
+// with an accent outline when selected.
 func TestNestSelectedMissingFloorIsMutedWithOutline(t *testing.T) {
 	r := New()
 	accent := color.RGBAModel.Convert(r.Accent).(color.RGBA)
 	img := render(t, missingCTN, 800, 480)
-	// Cart tower: tx=12, tw=110, floorH=30; towerTop=(480-(7*30+12))/2+12=141;
-	// the c64 floor is row 1: y 171..201.
-	y0 := 141 + 30
-	if got := img.RGBAAt(12+100, y0+25); got == accent {
-		t.Fatal("a selected floor the cart lacks must not be filled bright")
+	// Tower: tx=20, tw=150, floorH=30; towerTop=143; c64 is row 1: y 173..203.
+	y0 := 143 + 30
+	if got := img.RGBAAt(20+148-30, y0+25); got == accent {
+		t.Fatal("a selected floor neither side has must not be filled bright")
 	}
-	if got := img.RGBAAt(12+1, y0+15); got != accent {
+	if got := img.RGBAAt(20+1, y0+15); got != accent {
 		t.Fatalf("selected missing floor has no accent outline: %v", got)
 	}
-	if got := img.RGBAAt(12+60, y0+2); got != accent {
+	if got := img.RGBAAt(20+60, y0+2); got != accent {
 		t.Fatalf("selected missing floor has no accent top outline: %v", got)
 	}
-	// Control: the nest tower has c64, so its floor is the bright active one.
-	nestTx := 800 - 12 - 110
-	img = render(t, strings.Replace(missingCTN, `focus: "left"`, `focus: "nestTower"`, 1), 800, 480)
-	if got := img.RGBAAt(nestTx+100, y0+25); got != accent {
-		t.Fatal("present selected floor should still be bright")
+	// Control: with the cartridge having c64 the floor is the bright active one.
+	img = render(t, strings.Replace(missingCTN, `  - system: "c64"`+"\n", `  - system: "c64"`+"\n    cart: 1\n", 1), 800, 480)
+	if got := img.RGBAAt(20+100, y0+25); got != accent {
+		t.Fatal("present selected floor should be bright")
 	}
 }
 
@@ -193,7 +351,7 @@ func TestNestOfflineReplacesTheNestList(t *testing.T) {
 	r := New()
 	sec := color.RGBAModel.Convert(r.Secondary).(color.RGBA)
 	has := func(img *image.RGBA) bool {
-		for x := 408; x < 640; x++ {
+		for x := 511; x < 788; x++ {
 			for y := 40; y < 440; y++ {
 				if img.RGBAAt(x, y) == sec {
 					return true
@@ -379,12 +537,18 @@ func TestTabsSideNestShowsNestSide(t *testing.T) {
 	if hdr(rook) == hdr(named) {
 		t.Fatal("control: side rook header must stay GAMES")
 	}
-	// c64 (row 1, y 113..143) has no nest copy: muted label on nest, normal on rook.
-	if countIn(nest, r.Foreground, 20, 113, 170, 143) != 0 || countIn(nest, color.RGBA{0x88, 0x88, 0x88, 0xff}, 20, 113, 170, 143) == 0 {
-		t.Fatal("side nest: floor without a nest copy is not muted")
-	}
-	if countIn(rook, r.Foreground, 20, 113, 170, 143) == 0 {
-		t.Fatal("control: side rook c64 floor should be drawn normally")
+	// c64 (row 1, y 113..143) has no nest copy: both sides draw it normally,
+	// with a filled cartridge mark and an outlined nest mark.
+	for side, img := range map[string]*image.RGBA{"nest": renderBG(t, nestCTN, 480, 320), "rook": renderBG(t, rookCTN, 480, 320)} {
+		if countIn(img, r.Foreground, 34, 113+5, 130, 143) == 0 {
+			t.Fatalf("side %s: c64 floor is greyed out", side)
+		}
+		if got := markAt(img, markCartX, 113, r.Foreground); got != "filled" {
+			t.Fatalf("side %s: c64 cartridge mark %s, want filled", side, got)
+		}
+		if got := markAt(img, markNestX, 113, r.Foreground); got != "outline" {
+			t.Fatalf("side %s: c64 nest mark %s, want outline", side, got)
+		}
 	}
 }
 
@@ -504,7 +668,7 @@ func TestReplaceDialogShowsTheGameName(t *testing.T) {
 	if n := countIn(narrow, r.Foreground, 244, 68, 470, 84); n < 40 {
 		t.Fatalf("narrow replace dialog: game name row has only %d bright pixels", n)
 	}
-	if n := countIn(wide, r.Foreground, 160, 68, 400, 84); n < 40 {
+	if n := countIn(wide, r.Foreground, 218, 68, 495, 84); n < 40 {
 		t.Fatalf("wide replace dialog: game name row has only %d bright pixels", n)
 	}
 }
@@ -784,28 +948,28 @@ nests:
 
 func TestNestColumnsNameTheirSourceAndKeepStatusAtTheBottom(t *testing.T) {
 	r := New()
-	// Columns at 800 wide: cartridge [160, 392), nest [408, 640).
+	// Columns at 800 wide: cartridge [218, 495), nest [511, 788).
 	cart := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "right"`, 1), 800, 480)
-	if countIn(cart, r.Accent, 160, 0, 392, 25) == 0 {
+	if countIn(cart, r.Accent, 218, 0, 495, 25) == 0 {
 		t.Fatal("focused cartridge column: CARTRIDGE not bright on the top line")
 	}
-	if countIn(cart, r.Accent, 408, 0, 640, 25) != 0 {
+	if countIn(cart, r.Accent, 511, 0, 788, 25) != 0 {
 		t.Fatal("unfocused nest column: NEST should be muted")
 	}
 	nst := render(t, nestCTN, 800, 480)
-	if countIn(nst, r.Accent, 408, 0, 640, 25) == 0 || countIn(nst, r.Accent, 160, 0, 392, 25) != 0 {
+	if countIn(nst, r.Accent, 511, 0, 788, 25) == 0 || countIn(nst, r.Accent, 218, 0, 495, 25) != 0 {
 		t.Fatal("focus on nest: only NEST should be bright")
 	}
 	// Copy progress (copyFrom cart) goes to the bottom of the nest column,
 	// never the list's first row.
-	if countIn(nst, r.Accent, 408, 480-60, 640, 480-24) == 0 {
+	if countIn(nst, r.Accent, 511, 480-60, 788, 480-24) == 0 {
 		t.Fatal("copy status missing at the bottom of the nest column")
 	}
 	done := render(t, strings.Replace(strings.Replace(nestCTN, "copyActive: 1\n", "copyMsg: \"copied X to nest\"\n", 1), `focus: "nest"`, `focus: "right"`, 1), 800, 480)
-	if countIn(done, r.Accent, 408, 480-60, 640, 480-24) == 0 {
+	if countIn(done, r.Accent, 511, 480-60, 788, 480-24) == 0 {
 		t.Fatal("copy outcome missing at the bottom of the nest column")
 	}
-	if countIn(done, r.Accent, 408, 30, 640, 90) != 0 { // the whole head of the (unfocused) nest column
+	if countIn(done, r.Accent, 511, 30, 788, 90) != 0 { // the whole head of the (unfocused) nest column
 		t.Fatal("first list row of the nest column must hold a game, not the status")
 	}
 }
