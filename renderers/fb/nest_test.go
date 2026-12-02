@@ -560,9 +560,61 @@ func TestNestFloorListShowsNestsAndMutesAway(t *testing.T) {
 	if away-plain < 30 {
 		t.Fatalf("the away row is not muted: %d vs %d muted pixels", away, plain)
 	}
-	// "not found" replaces "not in range" (the away row follows the first row, with its tag).
-	if n := countIn(img, r.Accent, 244, 60, 700, 240); n < 40 {
-		t.Fatalf("connected tag missing: %d", n)
+}
+
+// The cursor sits on row 2 so the accent in rows 0/1 can only be the tag.
+func TestNestFloorConnectedTagAndNotFoundText(t *testing.T) {
+	r := New()
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	cur := strings.Replace(nestFloorCTN, "panelIndex: 0", "panelIndex: 2", 1)
+	with := renderBG(t, cur, 800, 480)
+	without := renderBG(t, strings.Replace(cur, "    current: 1\n", "", 1), 800, 480)
+	if d := countIn(with, r.Accent, 244, 60, 700, 240) - countIn(without, r.Accent, 244, 60, 700, 240); d < 20 {
+		t.Fatalf("the connected tag adds only %d accent pixels", d)
+	}
+	// "Attic *" is 7 chars wide; the away text starts at px+9*7 = 307.
+	noAway := renderBG(t, strings.Replace(cur, "    away: 1\n", "", 1), 800, 480)
+	if n := countIn(noAway, muted, 307, 60, 700, 240); n != 0 {
+		t.Fatalf("control: %d muted pixels after the name without away", n)
+	}
+	if n := countIn(with, muted, 307, 60, 700, 240); n < 20 {
+		t.Fatalf("the away text is not drawn: %d muted pixels", n)
+	}
+	// The text is "not found", not Wi-Fi's "not in range": same list as os:wifi differs there.
+	wifi := strings.NewReplacer("os:nest", "os:wifi", "nests:", "networks:", `name: "`, `ssid: "`, "    current: 1\n", "").Replace(cur)
+	wf := renderBG(t, wifi, 800, 480)
+	if countIn(wf, muted, 307, 60, 700, 240) < 20 {
+		t.Fatal("control: the Wi-Fi away text is missing")
+	}
+	same := true
+	for x := 307; x < 700 && same; x++ {
+		for y := 60; y < 240; y++ {
+			if without.RGBAAt(x, y) != wf.RGBAAt(x, y) {
+				same = false
+				break
+			}
+		}
+	}
+	if same {
+		t.Fatal("the nest away text is the same as Wi-Fi's 'not in range'")
+	}
+}
+
+func TestNestFloorLongNameStaysInPanel(t *testing.T) {
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	r := New()
+	long := strings.Repeat("abcdefghij", 6)
+	ctn := strings.Replace(strings.Replace(nestFloorCTN, "Attic", long, 1), "panelIndex: 0", "panelIndex: 2", 1)
+	// panel right edge at 480-12 = 468: nothing may be drawn in the 12px margin.
+	img := renderBG(t, ctn, 480, 320)
+	for _, c := range []color.Color{muted, r.Accent, r.Secondary, r.Foreground} {
+		if n := countIn(img, c, 468, 60, 480, 240); n != 0 {
+			t.Fatalf("long name overflows the panel: %d pixels of %v past the edge", n, c)
+		}
+	}
+	long2 := strings.Replace(ctn, "Living room", long, 1)
+	if n := countIn(renderBG(t, long2, 480, 320), r.Accent, 468, 60, 480, 240); n != 0 {
+		t.Fatalf("long connected name overflows: %d", n)
 	}
 }
 
@@ -595,7 +647,7 @@ choiceButtons:
 	if n := countIn(img, r.Accent, 244, 40, 700, 60); n < 40 {
 		t.Fatalf("choice title missing: %d", n)
 	}
-	// Cursor 0: the fill moves, and the primary label is no longer accent.
+	// Cursor 0: the fill moves.
 	img0 := renderBG(t, strings.Replace(ctn, "choiceCursor: 1", "choiceCursor: 0", 1), 800, 480)
 	if img0.RGBAAt(244+2, 132) != accent || img0.RGBAAt(244+98+12+2, 132) == accent {
 		t.Fatal("cursor 0 should fill the first button only")

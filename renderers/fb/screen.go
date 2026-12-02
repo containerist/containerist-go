@@ -357,14 +357,21 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			break
 		}
 		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "", awayText: "not found"}
-		for _, n := range asSlice(f["nests"]) {
+		// Clip names so " *" plus the longest suffix (" - connected" / "  not found")
+		// still fits the panel; the current tag matches on the clipped name.
+		nameMax := (r.Width-12-px)/7 - 14
+		names := strSlice(asSlice(f["nests"]), "name")
+		for i := range names {
+			names[i] = clipText(names[i], nameMax)
+		}
+		for i, n := range asSlice(f["nests"]) {
 			note.saved = append(note.saved, fieldSet(n, "saved"))
 			note.away = append(note.away, fieldSet(n, "away"))
 			if fieldSet(n, "current") {
-				note.current = mstr(n, "name")
+				note.current = names[i]
 			}
 		}
-		r.drawPanelList(img, "NEST", strSlice(asSlice(f["nests"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
 			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
