@@ -358,18 +358,17 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "", awayText: "not found"}
 		// Clip names so " *" plus the longest suffix (" - connected" / "  not found")
-		// still fits the panel; the current tag matches on the clipped name.
+		// still fits the panel. The current tag follows the row, not the name:
+		// two nests may share a name.
 		nameMax := (r.Width-12-px)/7 - 14
 		names := strSlice(asSlice(f["nests"]), "name")
 		for i := range names {
 			names[i] = clipText(names[i], nameMax)
 		}
-		for i, n := range asSlice(f["nests"]) {
+		for _, n := range asSlice(f["nests"]) {
 			note.saved = append(note.saved, fieldSet(n, "saved"))
 			note.away = append(note.away, fieldSet(n, "away"))
-			if fieldSet(n, "current") {
-				note.current = names[i]
-			}
+			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 		}
 		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
@@ -902,7 +901,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			}
 			r.drawText(img, at, px+(len(name)+2)*7, y, muted)
 		}
-		if note.current != "" && items[sl.index] == note.current {
+		if sl.index < len(note.currentAt) && note.currentAt[sl.index] || note.current != "" && items[sl.index] == note.current {
 			// The joined network: " - connected" right after its name.
 			tx := px + (len(items[sl.index])+1)*7
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
@@ -921,17 +920,18 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 // network is saved ("name *") and away (saved, not seen by the scan).
 // Games: per row whether it is dimmed (a folder, not a game).
 type listNote struct {
-	text     string
-	err      bool
-	current  string
-	saved    []bool
-	away     []bool
-	awayText string // the away marker's text; empty = "not in range"
-	dimmed   []bool
-	clip     bool    // clip names to the column (nest view only)
-	both     []bool  // game exists on both sides (nest view): a mark at the row's right edge
-	bar      bool    // draw a progress bar under the status line
-	frac     float64 // the bar's fill, 0..1
+	text      string
+	err       bool
+	current   string // Wi-Fi: the joined network, tagged by name
+	currentAt []bool // nest: per row, connected (tagged by row: names may repeat)
+	saved     []bool
+	away      []bool
+	awayText  string // the away marker's text; empty = "not in range"
+	dimmed    []bool
+	clip      bool    // clip names to the column (nest view only)
+	both      []bool  // game exists on both sides (nest view): a mark at the row's right edge
+	bar       bool    // draw a progress bar under the status line
+	frac      float64 // the bar's fill, 0..1
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}

@@ -696,8 +696,9 @@ func TestKeyboardLabelsAreConfigurable(t *testing.T) {
 }
 
 func TestNestFloorSamplePNGs(t *testing.T) {
-	dir := "/private/tmp/claude-501/-Users-k-sites-rook/3335cf69-f2ec-4ee1-820d-70c411bfe30b/scratchpad"
-	if _, err := os.Stat(dir); err != nil || os.Getenv("NEST_PNG") == "" {
+	// NEST_PNG names a directory to write sample PNGs into (a manual check).
+	dir := os.Getenv("NEST_PNG")
+	if dir == "" {
 		t.Skip("NEST_PNG not set")
 	}
 	write := func(name, ctn string) {
@@ -727,4 +728,56 @@ choiceButtons:
 ---
 `)
 	write("nest-address.png", strings.Replace(nestKeyboardCTN, "entry: 1\n", "entry: 1\nentryTitle: \"NEST ADDRESS\"\nentryLabel: \"Address:\"\nentryHint: \"A/Enter type  B/Bksp delete  Start connect\"\n", 1))
+}
+
+// Two nests with the same name: only the row marked current gets the
+// "connected" tag (the tag follows the row, not the name).
+func TestNestFloorConnectedTagFollowsRowNotName(t *testing.T) {
+	twins := func(current int) string {
+		rows := ""
+		for i := 0; i < 2; i++ {
+			rows += "  - name: \"Twin\"\n"
+			if i == current {
+				rows += "    current: 1\n"
+			}
+		}
+		return `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+panelIndex: 2
+osItems:
+  - id: "os:nest"
+    label: "Nest connect"
+nests:
+` + rows + `  - name: "Enter address..."
+---
+`
+	}
+	none := renderBG(t, twins(-1), 800, 480)
+	// band is the y range where img differs from none in the list area.
+	band := func(img *image.RGBA) (y0, y1, n int) {
+		y0, y1 = 1<<30, -1
+		for x := 244; x < 700; x++ {
+			for y := 40; y < 300; y++ {
+				if img.RGBAAt(x, y) != none.RGBAAt(x, y) {
+					n++
+					y0, y1 = min(y0, y), max(y1, y)
+				}
+			}
+		}
+		return y0, y1, n
+	}
+	a0, a1, an := band(renderBG(t, twins(0), 800, 480))
+	b0, b1, bn := band(renderBG(t, twins(1), 800, 480))
+	if an < 20 || bn < 20 {
+		t.Fatalf("the connected tag adds only %d / %d pixels", an, bn)
+	}
+	const rowH = 22
+	if a1-a0 >= rowH || b1-b0 >= rowH {
+		t.Fatalf("the tag spans more than one row: first y %d..%d, second y %d..%d", a0, a1, b0, b1)
+	}
+	if b0 <= a1 {
+		t.Fatalf("current: 1 on the second row tags y %d..%d, not below the first row's %d..%d", b0, b1, a0, a1)
+	}
 }
