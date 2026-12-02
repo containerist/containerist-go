@@ -7,7 +7,8 @@
 // fetches keymaker data) and this renderer. Schema:
 //
 //	selected        string   focused floor id: "home" | <system name> |
-//	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:exit"
+//	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:exit" |
+//	                         "os:poweroff"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
 //	name            string   cartridge name → GAMES header label
@@ -50,6 +51,9 @@
 //	choiceButtons[] {label}  dialog buttons, left to right (Cancel last); the
 //	                         dialog is open when this is non-empty
 //	choiceCursor    int      selected button index
+//	                         (the choice fields also carry the os:poweroff confirm)
+//	poweringOff     flag     os:poweroff: the shutdown was confirmed
+//	powerMsg        string   os:poweroff: a failed shutdown's error
 //	nest            flag     three-column view: one tower | cartridge games |
 //	                         nest games (needs a canvas ≥ 640 wide)
 //	nestOffline / nestLoading  flags  the nest side is unknown: the nest list
@@ -361,6 +365,12 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawClonePanel(img, b, px, panelTop, muted, line)
 	case selected == "os:exit":
 		r.drawExitPanel(img, px, panelTop, muted)
+	case selected == "os:poweroff":
+		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			break
+		}
+		r.drawPowerPanel(img, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
 	case selected == "os:nest":
 		if readStringField(b.Fields, "entry") != "" {
 			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
@@ -1268,6 +1278,32 @@ func (r *Renderer) drawExitPanel(img *image.RGBA, px, panelTop int, muted color.
 	r.drawText(img, "for the command line.", px, y, r.Foreground)
 	y += 28
 	r.drawText(img, "Type 'exit' there to come back.", px, y, muted)
+}
+
+// drawPowerPanel renders the "Power off" view: → asks to shut the RooK
+// down. Once confirmed (going) it says what happens next; msg is a failed
+// shutdown's error, in red.
+func (r *Renderer) drawPowerPanel(img *image.RGBA, going bool, msg string, px, panelTop int, muted color.Color) {
+	right := r.Width - 12
+	y := panelTop + 46
+	if going {
+		r.drawTextLarge(img, "POWERING OFF", px, panelTop+18, r.Accent)
+		hline(img, px, right, panelTop+27, r.Foreground)
+		r.drawText(img, "Wait for the screen to go dark,", px, y, r.Foreground)
+		y += 18
+		r.drawText(img, "then pull the cartridge.", px, y, r.Foreground)
+		return
+	}
+	r.drawTextLarge(img, "POWER OFF", px, panelTop+18, r.Accent)
+	hline(img, px, right, panelTop+27, r.Foreground)
+	r.drawText(img, "Press > to shut down the RooK.", px, y, r.Foreground)
+	y += 28
+	r.drawText(img, "Pull the cartridge only once", px, y, muted)
+	y += 18
+	r.drawText(img, "the screen is dark.", px, y, muted)
+	if msg != "" {
+		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
+	}
 }
 
 // drawConnectedPanel is the home panel once a laptop is connected: a
