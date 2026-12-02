@@ -1,3 +1,5 @@
+> **STALE copy (4.2.1).** The canon lives in the meta repo `containerist/docs` and `containerist/spec` (5.x). Read those.
+
 # STACK-in-Go — Go Implementation Guide for STACK
 
 **Status:** Informative. This document shows how to implement `STACK-SPEC.md` conformantly in Go. **`STACK-SPEC.md` is authority.** If this doc conflicts with the spec, the spec wins.

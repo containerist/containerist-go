@@ -1,3 +1,5 @@
+> **STALE copy (4.2.1).** The canon lives in the meta repo `containerist/docs` and `containerist/spec` (5.x). Read those.
+
 # IN-SPEC — `@in` Mod-Header Specification
 
 **Version 1.0**

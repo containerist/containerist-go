@@ -1,3 +1,5 @@
+> **STALE copy (4.2.1).** The canon lives in the meta repo `containerist/docs` and `containerist/spec` (5.x). Read those.
+
 # Containerist — Operator briefing
 
 containerist_version: 4.2.1

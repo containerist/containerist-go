@@ -7,7 +7,7 @@
 // fetches keymaker data) and this renderer. Schema:
 //
 //	selected        string   focused floor id: "home" | <system name> |
-//	                         "os" | "os:connect" | "os:wifi" | "os:clone" | "os:exit"
+//	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:exit"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
 //	name            string   cartridge name → GAMES header label
@@ -24,8 +24,13 @@
 //	                           selected; saved → "name *", away (saved,
 //	                           not seen by the scan) → dimmed, "not in range"
 //	wifiMsg / wifiMsgErr       last on-screen join's outcome (os:wifi)
-//	entry           flag       the password keyboard is open (os:wifi)
+//	clientConnected flag       a flasher-rich browser is polling (the Wi-Fi footer
+//	                         counts it as a connected laptop)
+//	entry           flag       the keyboard is open (os:wifi password, os:nest address)
 //	entrySsid / entryText      the network being joined + typed text
+//	entryTitle / entryLabel / entryHint   optional keyboard texts; defaults
+//	                         "WI-FI PASSWORD" / "Network:" /
+//	                         "A/Enter type  B/Bksp delete  Start join"
 //	entryRow / entryCol        keyboard cursor
 //	keys[]          {label, row}  keyboard keys, row by row (last = actions)
 //	disconnectSsid / disconnectCursor   the disconnect dialog is open for
@@ -35,6 +40,16 @@
 //	                         2 = Retype password
 //	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
 //	osName / osSummary                     SYSTEM-root info panel ("os")
+//	nests[]         {name, saved, away, current}  right panel when "os:nest" is
+//	                         selected; saved → "name *", away → dimmed "not found",
+//	                         current (the connected nest) → tagged "connected"
+//	nestMsg / nestMsgErr       last on-screen nest change's outcome (os:nest)
+//	choiceTitle / choiceSubject / choiceTag / choiceText   the os:nest dialog:
+//	                         heading, the nest's label, its tag ("connected" |
+//	                         "saved" | ""), the dialog's line
+//	choiceButtons[] {label}  dialog buttons, left to right (Cancel last); the
+//	                         dialog is open when this is non-empty
+//	choiceCursor    int      selected button index
 //	nest            flag     four-column view: cartridge tower | cartridge games |
 //	                         nest games | nest tower (needs a canvas ≥ 640 wide)
 //	nestOffline / nestLoading  flags  the nest tower greys out / shows "loading"

@@ -1,3 +1,5 @@
+> **STALE copy (4.2.1).** The canon lives in the meta repo `containerist/docs` and `containerist/spec` (5.x). Read those.
+
 # CTN-in-Go — Go Implementation Guide for CTN
 
 **Status:** Informative. This document shows how to implement `CTN-SPEC.md` conformantly in Go. **`CTN-SPEC.md` is authority.** If this doc conflicts with the spec, the spec wins.
