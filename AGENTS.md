@@ -119,8 +119,10 @@ Known violations, to be removed (not copied):
 - `renderers/fb/screen.go` draws the flasher's `screen-systems` and is full of
   flasher names. **Known violation, moving to the flasher in refactor phase 2.**
 - `renderers/fb/fb.go` `dispatchBlock` also names flasher block types
-  (`cartridge-status`, `flash-message`, `wifi-status`, `wifi-list`,
-  `retropie-systems`, `retropie-games`) with their draw functions, and
+  (`cartridge-status`, `flash-message`, `screen-systems`, `wifi-status`,
+  `wifi-list`, `retropie-systems`, `retropie-games`, `flash-form`) with their
+  draw functions; `drawCartridgeStatus` also switches on the flasher's
+  cartridge states `absent`, `present`, `retropie`, `busy`. And
   `renderers/fb/nest_test.go` tests the nest view. Same fate (phase 2).
 - Do not edit `docs/*.md`; they are stale. Fix the canon in `~/sites/containerist`.
 
