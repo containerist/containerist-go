@@ -189,3 +189,14 @@ func TestFooterCartStateNeverOverTheTower(t *testing.T) {
 		}
 	}
 }
+
+// A card-supplied header label (the GAMES header names the cartridge's OS)
+// is clipped short of the hint/chevron: 16 cells at the 150 px front.
+func TestTowerHeaderLabelClipped(t *testing.T) {
+	home := "CTN: screen-systems\nselected: \"home\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\nname: \"%s\"\n---\n"
+	long := renderBG(t, strings.Replace(home, "%s", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 1), 960, 360)
+	clipped := renderBG(t, strings.Replace(home, "%s", "ABCDEFGHIJKLM...", 1), 960, 360)
+	if pixHash(long) != pixHash(clipped) {
+		t.Fatal("a long header label must draw as its clipped form")
+	}
+}

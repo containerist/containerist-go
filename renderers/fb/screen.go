@@ -852,9 +852,11 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
 		case kHeader:
 			// group headers: bold at the normal pitch, so a long cartridge
-			// label ("NO CARTRIDGE") fits beside the hint.
-			r.drawText(img, rw.label, lx, y0+21, txt)
-			r.drawText(img, rw.label, lx+1, y0+21, txt) // "bold" via x+1 overdraw
+			// label ("NO CARTRIDGE") fits beside the hint. A longer one
+			// (a card's OS name) is clipped short of the hint/chevron.
+			label := clipText(rw.label, (fr-22-lx)/7)
+			r.drawText(img, label, lx, y0+21, txt)
+			r.drawText(img, label, lx+1, y0+21, txt) // "bold" via x+1 overdraw
 			if rw.active {
 				chevron()
 			} else if rw.hint != 0 { // collapsed tab → which way it opens
