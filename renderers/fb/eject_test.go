@@ -71,6 +71,22 @@ func TestBuildTowerRowsSplitMarksSystemHeader(t *testing.T) {
 	}
 }
 
+// A disabled SYSTEM item (no cartridge to eject or clone) is drawn like a
+// missing floor: greyed, even when selected.
+func TestBuildTowerRowsDisabledOSItem(t *testing.T) {
+	items := []towerFloor{{ID: "os:eject", Label: "Eject cartridge", Missing: true}, {ID: "os:exit", Label: "Exit to shell"}}
+	rows := buildTowerRows("os:eject", "no cartridge", nil, items, true)
+	got := map[string]bool{}
+	for _, rw := range rows {
+		if rw.kind == kItem {
+			got[rw.label] = rw.missing
+		}
+	}
+	if !got["EJECT CARTRIDGE"] || got["EXIT TO SHELL"] {
+		t.Fatalf("missing flags = %v", got)
+	}
+}
+
 // A dialog draws its key hint on the footer line from the panel's edge on:
 // the cartridge state then takes its own line above the Wi-Fi status.
 func TestFooterCartStateClearsDialogHint(t *testing.T) {

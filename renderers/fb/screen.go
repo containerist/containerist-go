@@ -18,7 +18,8 @@
 //	hotspotSsid     string   the AP SSID (RooK-XXXX)
 //	hotspotClients  int      devices associated to the AP
 //	systems[]       {system, filecount}  GAMES group floors
-//	osItems[]       {id, label}          SYSTEM group sub-items
+//	osItems[]       {id, label, disabled}  SYSTEM group sub-items;
+//	                           disabled (nothing to act on) → greyed, no ›
 //	games[]         {name, folder}  right panel when a system is selected;
 //	                           folder (an emulator's save dir) → dimmed
 //	networks[]      {ssid, saved, away}  right panel when "os:wifi" is
@@ -114,7 +115,7 @@ const (
 // towerFloor is one navigable floor's identity + display label.
 type towerFloor struct {
 	ID, Label string
-	Missing   bool   // linked floor neither side has (nest view)
+	Missing   bool   // linked floor neither side has (nest view), or a disabled SYSTEM item
 	Marks     []bool // nest view: per side (cartridge, then nest), has the system; nil = no marks
 }
 
@@ -122,7 +123,7 @@ type towerFloor struct {
 type towerRow struct {
 	kind             int
 	label            string
-	missing          bool   // linked floor neither side has: drawn as an empty slot
+	missing          bool   // linked floor neither side has, or a disabled item: drawn as an empty slot
 	marks            []bool // presence marks (see towerFloor.Marks)
 	active           bool   // the selected floor (bright yellow)
 	open             bool   // active group's header (dark yellow) vs collapsed tab (grey)
@@ -259,7 +260,7 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor, 
 		rows = append(rows, towerRow{kind: kHeader, label: gamesLabel, hint: -1})
 		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", open: true, active: selected == "os", gapAbove: split})
 		for _, it := range osItems {
-			rows = append(rows, towerRow{kind: kItem, label: strings.ToUpper(it.Label), active: it.ID == selected})
+			rows = append(rows, towerRow{kind: kItem, label: strings.ToUpper(it.Label), active: it.ID == selected, missing: it.Missing})
 		}
 		for len(rows) < towerHeight {
 			rows = append(rows, towerRow{kind: kEmpty})
@@ -324,7 +325,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	}
 	var osItems []towerFloor
 	for _, it := range asSlice(f["osItems"]) {
-		osItems = append(osItems, towerFloor{ID: mstr(it, "id"), Label: mstr(it, "label")})
+		osItems = append(osItems, towerFloor{ID: mstr(it, "id"), Label: mstr(it, "label"), Missing: mstr(it, "disabled") != ""})
 	}
 	split := readStringField(b.Fields, "split") != ""
 	rows := buildTowerRows(selected, gamesLabel, systems, osItems, split)
