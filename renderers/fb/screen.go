@@ -7,7 +7,7 @@
 // fetches keymaker data) and this renderer. Schema:
 //
 //	selected        string   focused floor id: "home" | <system name> |
-//	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:exit" |
+//	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:extras" |
 //	                         "os:poweroff" | "os:eject"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
@@ -53,6 +53,17 @@
 //	                         dialog is open when this is non-empty
 //	choiceCursor    int      selected button index
 //	                         (the choice fields also carry the os:poweroff confirm)
+//	extras[]        {name}   right panel when "os:extras" is selected: the
+//	                         Extras items (exit to shell, restart in cartridge mode)
+//	restarting      flag     os:extras: the restart in cartridge mode was confirmed
+//	restartMsg      string   os:extras: a failed restart's error (red)
+//	                         (the choice fields also carry the os:extras RESTART confirm)
+//	mode            string   SYSTEM landing ("os"): the boot mode in the producer's
+//	                         words, "RAM mode" | "Cartridge mode"
+//	modeFallback    string   why RAM mode failed (cartridge mode as a fallback);
+//	                         appended to the mode line
+//	settingsDirty   flag     RAM mode: settings changed and not saved to the
+//	                         cartridge → "Settings: not saved" line
 //	poweringOff     flag     os:poweroff: the shutdown was confirmed
 //	powerMsg        string   os:poweroff: a failed shutdown's error
 //	split           flag     the backend can swap cartridges: GAMES and SYSTEM
@@ -100,10 +111,23 @@ import (
 // The screen tower is a two-group accordion (GAMES + SYSTEM) drawn as a
 // fixed-height stack of layers. These describe one layer each.
 const (
-	towerHeight = 7 // the tower is always this many layers tall
-	gamesWindow = 5 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
+	towerHeight = 9 // the tower is always this many layers tall: SYSTEM expanded = GAMES tab + SYSTEM header + 7 items
+	gamesWindow = 7 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
 	towerGap    = 6 // px of background between GAMES and SYSTEM on a split tower
 )
+
+// floorHeight is one floor's height in px: 30 on a normal screen, smaller
+// on a short one so the towerHeight floors fit between the roof and the
+// footer's two lines (the cartridge state wraps onto a second line on a
+// narrow canvas, and is dropped when the tower reaches it): 23 at 320 px
+// high. 113 px = roof 17 + split gap 6 + the footer's 90, halved around the
+// centred tower (bottom = h/2 + 4.5*floorH + 11.5 <= h - 45).
+func floorHeight(screenH int) int {
+	if h := (screenH - 113) / towerHeight; h < 30 {
+		return h
+	}
+	return 30
+}
 
 const (
 	kHeader = iota // a group header: GAMES (label) or SYSTEM (selectable)
@@ -331,14 +355,15 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	rows := buildTowerRows(selected, gamesLabel, systems, osItems, split)
 
 	tx := 20
-	geom := towerGeom{tx: tx, tw: 150, floorH: 30, depth: 34}
+	floorH := floorHeight(r.Height)
+	geom := towerGeom{tx: tx, tw: 150, floorH: floorH, depth: 34}
 	const tabH = 20
 	if tabs {
 		geom.dy = tabH // room for the tab row between the roof and the top edge
 	}
 	focusTabs := tabs && readStringField(b.Fields, "focus") == "tabs"
 	towerTop, towerBot := r.drawTower(img, rows, geom, focusRight || focusTabs, muted, line)
-	fr, floorH := tx+150, 30
+	fr := tx + 150
 	if tabs {
 		side := "rook"
 		if nestSide {
@@ -382,8 +407,17 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawConnectPanel(img, b, px, panelTop, muted, line)
 	case selected == "os:clone":
 		r.drawClonePanel(img, b, px, panelTop, muted, line)
-	case selected == "os:exit":
-		r.drawExitPanel(img, px, panelTop, muted)
+	case selected == "os:extras":
+		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			hintRow = true
+			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			break
+		}
+		note := listNote{text: readStringField(b.Fields, "restartMsg"), err: readStringField(b.Fields, "restartMsg") != ""}
+		if readStringField(b.Fields, "restarting") != "" {
+			note = listNote{text: "Restarting in cartridge mode..."}
+		}
+		r.drawPanelList(img, "EXTRAS", strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:poweroff":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
@@ -538,7 +572,8 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 
 	// The tower sits where the normal screen has it; the footer keeps the
 	// nest view's margin.
-	const tx, tw, depth, floorH, margin, gutter = 20, 150, 34, 30, 12, 8
+	const tx, tw, depth, margin, gutter = 20, 150, 34, 12, 8
+	floorH := floorHeight(r.Height)
 	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
 	if gamesLabel == "" {
 		gamesLabel = "GAMES"
@@ -1367,6 +1402,23 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 		r.drawText(img, summary, px, y, r.Secondary)
 		y += 18
 	}
+	// boot mode (RAM mode, flasher/core)
+	if mode := readStringField(b.Fields, "mode"); mode != "" {
+		text := mode // the producer's words, e.g. "RAM mode"
+		if fb := readStringField(b.Fields, "modeFallback"); fb != "" {
+			text += " (RAM mode failed: " + fb + ")"
+		}
+		for _, ln := range wrapLines(text, (r.Width-12-px)/7) {
+			r.drawText(img, ln, px, y, muted)
+			y += 18
+		}
+	}
+	if readStringField(b.Fields, "settingsDirty") != "" {
+		for _, ln := range wrapLines("Settings: not saved (boot cartridge out)", (r.Width-12-px)/7) {
+			r.drawText(img, ln, px, y, r.Accent)
+			y += 18
+		}
+	}
 	// size + partitions (a backend that can swap cartridges)
 	if detail := readStringField(b.Fields, "osDetail"); detail != "" {
 		for _, ln := range wrapLines(detail, (r.Width-12-px)/7) {
@@ -1387,19 +1439,6 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 	r.drawText(img, "a blank RooK cartridge.", px, y, r.Foreground)
 	y += 28
 	r.drawText(img, "(not available yet)", px, y, muted)
-}
-
-// drawExitPanel renders the "Exit to shell" view: → leaves the screen app
-// for the command line (the app quits; what follows is the device's).
-func (r *Renderer) drawExitPanel(img *image.RGBA, px, panelTop int, muted color.Color) {
-	r.drawTextLarge(img, "EXIT TO SHELL", px, panelTop+18, r.Accent)
-	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
-	y := panelTop + 46
-	r.drawText(img, "Press > to leave the flasher", px, y, r.Foreground)
-	y += 18
-	r.drawText(img, "for the command line.", px, y, r.Foreground)
-	y += 28
-	r.drawText(img, "Type 'exit' there to come back.", px, y, muted)
 }
 
 // drawPowerPanel renders the "Power off" view: → asks to shut the RooK

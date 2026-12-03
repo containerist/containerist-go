@@ -162,8 +162,8 @@ const realOSItems = `osItems:
     label: "Eject cartridge"
   - id: "os:clone"
     label: "Clone cartridge"
-  - id: "os:exit"
-    label: "Exit to shell"
+  - id: "os:extras"
+    label: "Extras..."
   - id: "os:poweroff"
     label: "Power off"
 `
@@ -178,10 +178,12 @@ func TestFooterCartStateNeverOverTheTower(t *testing.T) {
 		for _, st := range []string{"mounted", "released"} {
 			with := renderBG(t, base+"cartState: \""+st+"\"\n---\n", sz[0], sz[1])
 			without := renderBG(t, base+"---\n", sz[0], sz[1])
-			// the tower's area: front + side, roof to the canvas bottom less the footer line
+			// the tower's area: front + side, roof to the canvas bottom less the footer line;
+			// a footer in the empty background below the tower is fine
+			bg := New().Background
 			for x := 0; x < 244; x++ {
 				for y := 0; y < sz[1]-24; y++ {
-					if with.RGBAAt(x, y) != without.RGBAAt(x, y) {
+					if with.RGBAAt(x, y) != without.RGBAAt(x, y) && without.RGBAAt(x, y) != bg {
 						t.Fatalf("%dx%d %s: footer drawn over the tower at (%d,%d)", sz[0], sz[1], st, x, y)
 					}
 				}

@@ -117,7 +117,7 @@ func TestNestLayoutHasNoRightTower(t *testing.T) {
 }
 
 // The wide nest view's tower has the normal screen's geometry: tx 20, tw 150,
-// depth 34; towerTop = (480-(7*30+17))/2+17 = 143, towerBot = 143+210 = 353.
+// depth 34; towerTop = (480-(9*30+17))/2+17 = 113, towerBot = 113+270 = 383.
 func TestNestTowerHasTheNormalGeometry(t *testing.T) {
 	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
 	img := render(t, strings.Replace(nestCTN, `focus: "nest"`, `focus: "left"`, 1), 800, 480)
@@ -158,7 +158,7 @@ func TestNestListsAreWider(t *testing.T) {
 }
 
 // marksCTN has a nest-only (c64), a cart-only (nes) and a shared (snes)
-// floor. Rows: header y 143..173, c64 173..203, nes 203..233, snes 233..263.
+// floor. Rows: header y 113..143, c64 143..173, nes 173..203, snes 203..233.
 // Marks: cartridge x [134,140), nest x [144,150), y [y0+12, y0+18).
 const marksCTN = `CTN: screen-systems
 selected: "snes"
@@ -202,9 +202,9 @@ func TestNestFloorsShowTwoMarks(t *testing.T) {
 		cart, nest string
 		c          color.Color
 	}{
-		{"c64 (nest only)", 173, "outline", "filled", r.Foreground},
-		{"nes (cart only)", 203, "filled", "outline", r.Foreground},
-		{"snes (both, selected)", 233, "filled", "filled", r.OnAccent},
+		{"c64 (nest only)", 143, "outline", "filled", r.Foreground},
+		{"nes (cart only)", 173, "filled", "outline", r.Foreground},
+		{"snes (both, selected)", 203, "filled", "filled", r.OnAccent},
 	}
 	for _, k := range cases {
 		if got := markAt(img, markCartX, k.y0, k.c); got != k.cart {
@@ -220,7 +220,7 @@ func TestNestFloorsAreNotGreyedWhenOneSideHasThem(t *testing.T) {
 	r := New()
 	img := renderBG(t, marksCTN, 800, 480)
 	// c64 (nest only) and nes (cart only): normal foreground labels.
-	for _, y0 := range []int{173, 203} {
+	for _, y0 := range []int{143, 173} {
 		if countIn(img, r.Foreground, 34, y0+5, 130, y0+25) == 0 {
 			t.Fatalf("floor at y %d is greyed out", y0)
 		}
@@ -231,10 +231,10 @@ func TestNestOfflineDrawsOnlyTheCartridgeMark(t *testing.T) {
 	r := New()
 	for _, flag := range []string{"nestOffline", "nestLoading"} {
 		img := renderBG(t, strings.Replace(marksCTN, "nest: 1\n", "nest: 1\n"+flag+": 1\n", 1), 800, 480)
-		if got := markAt(img, markCartX, 203, r.Foreground); got != "filled" {
+		if got := markAt(img, markCartX, 173, r.Foreground); got != "filled" {
 			t.Fatalf("%s: nes cartridge mark %s, want filled", flag, got)
 		}
-		if got := markAt(img, markNestX, 203, r.Foreground); got != "none" {
+		if got := markAt(img, markNestX, 173, r.Foreground); got != "none" {
 			t.Fatalf("%s: nes nest mark %s, want none", flag, got)
 		}
 	}
@@ -252,8 +252,8 @@ systems:
 ---
 `
 	img := renderBG(t, plain, 800, 480)
-	// nes is row 1 (y 173..203) here.
-	if got := markAt(img, markCartX, 173, r.Foreground); got != "none" {
+	// nes is row 1 (y 143..173) here.
+	if got := markAt(img, markCartX, 143, r.Foreground); got != "none" {
 		t.Fatalf("plain screen draws a cartridge mark: %s", got)
 	}
 }
@@ -264,10 +264,10 @@ func TestLongFloorLabelStopsBeforeTheMarks(t *testing.T) {
 	img := renderBG(t, ctn, 800, 480)
 	// The label stops at least 4px before the cartridge mark (x 134); the
 	// unclipped 19-char label would run to x 167.
-	if n := countIn(img, r.Foreground, 126, 203+3, markCartX, 203+30); n != 0 {
+	if n := countIn(img, r.Foreground, 126, 173+3, markCartX, 173+30); n != 0 {
 		t.Fatalf("label runs into the marks: %d foreground pixels in x 126..134", n)
 	}
-	if got := markAt(img, markCartX, 203, r.Foreground); got != "filled" {
+	if got := markAt(img, markCartX, 173, r.Foreground); got != "filled" {
 		t.Fatalf("the cartridge mark is %s under a long label", got)
 	}
 	// MAME-LIBRETRO (13 chars) fits whole.
@@ -276,7 +276,7 @@ func TestLongFloorLabelStopsBeforeTheMarks(t *testing.T) {
 	if pixHash(full) == pixHash(cut) {
 		t.Fatal("control: different labels render the same")
 	}
-	if countIn(full, r.Foreground, 34+12*7, 203+5, 34+13*7, 203+25) == 0 {
+	if countIn(full, r.Foreground, 34+12*7, 173+5, 34+13*7, 173+25) == 0 {
 		t.Fatal("MAME-LIBRETRO lost its last letter")
 	}
 }
@@ -329,8 +329,8 @@ func TestNestSelectedMissingFloorIsMutedWithOutline(t *testing.T) {
 	r := New()
 	accent := color.RGBAModel.Convert(r.Accent).(color.RGBA)
 	img := render(t, missingCTN, 800, 480)
-	// Tower: tx=20, tw=150, floorH=30; towerTop=143; c64 is row 1: y 173..203.
-	y0 := 143 + 30
+	// Tower: tx=20, tw=150, floorH=30; towerTop=113; c64 is row 1: y 143..173.
+	y0 := 113 + 30
 	if got := img.RGBAAt(20+148-30, y0+25); got == accent {
 		t.Fatal("a selected floor neither side has must not be filled bright")
 	}
@@ -523,7 +523,7 @@ func TestTabsSideNestShowsNestSide(t *testing.T) {
 	named := render(t, strings.Replace(rookCTN, `name: "games"`, `name: "nest"`, 1), 480, 320)
 	hdr := func(img *image.RGBA) string {
 		var sub []byte
-		for y := 83; y < 113; y++ {
+		for y := 85; y < 108; y++ {
 			for x := 20; x < 170; x++ {
 				p := img.RGBAAt(x, y)
 				sub = append(sub, p.R, p.G, p.B)
@@ -537,16 +537,16 @@ func TestTabsSideNestShowsNestSide(t *testing.T) {
 	if hdr(rook) == hdr(named) {
 		t.Fatal("control: side rook header must stay GAMES")
 	}
-	// c64 (row 1, y 113..143) has no nest copy: both sides draw it normally,
+	// c64 (row 1, y 108..131: floorHeight(320) = 23, towerTop 65 + the 20 px tab row, header 85..108) has no nest copy: both sides draw it normally,
 	// with a filled cartridge mark and an outlined nest mark.
 	for side, img := range map[string]*image.RGBA{"nest": renderBG(t, nestCTN, 480, 320), "rook": renderBG(t, rookCTN, 480, 320)} {
-		if countIn(img, r.Foreground, 34, 113+5, 130, 143) == 0 {
+		if countIn(img, r.Foreground, 34, 108+5, 130, 131) == 0 {
 			t.Fatalf("side %s: c64 floor is greyed out", side)
 		}
-		if got := markAt(img, markCartX, 113, r.Foreground); got != "filled" {
+		if got := markAt(img, markCartX, 108, r.Foreground); got != "filled" {
 			t.Fatalf("side %s: c64 cartridge mark %s, want filled", side, got)
 		}
-		if got := markAt(img, markNestX, 113, r.Foreground); got != "outline" {
+		if got := markAt(img, markNestX, 108, r.Foreground); got != "outline" {
 			t.Fatalf("side %s: c64 nest mark %s, want outline", side, got)
 		}
 	}
