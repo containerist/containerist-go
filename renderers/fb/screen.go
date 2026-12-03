@@ -88,6 +88,8 @@
 //	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
 //	focus           also "nest" (nest list) | "tabs"
+//	depotName       string   what the depot is called on screen: "STASH" | "NEST"
+//	                         (the producer names it; empty → "NEST", older producers)
 //	tabs / side     flag / "rook"|"nest"  narrow canvas (<640) with nest: a ROOK | NEST
 //	                         tab row over the tower; the panel shows the side's list
 //
@@ -329,6 +331,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		return out
 	}
+	depot := depotLabel(b)
 	// The tower layers (pure layout logic, unit-tested in fb_test.go).
 	gamesLabel := strings.ToUpper(readStringField(b.Fields, "name"))
 	if gamesLabel == "" {
@@ -343,7 +346,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	if nestData {
 		systems = linkedFloors(b)
 		if nestSide {
-			gamesLabel = "NEST"
+			gamesLabel = depot
 		}
 	} else {
 		for _, s := range asSlice(f["systems"]) {
@@ -373,7 +376,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if nestSide {
 			side = "nest"
 		}
-		r.drawTabs(img, tx, 150, towerTop-geom.depth/2-tabH-2, tabH, side, focusTabs, muted)
+		r.drawTabs(img, tx, 150, towerTop-geom.depth/2-tabH-2, tabH, side, depot, focusTabs, muted)
 	}
 
 	// Home: the explore prompt on the cartridge's (empty) face.
@@ -461,7 +464,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.away = append(note.away, fieldSet(n, "away"))
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 		}
-		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, depot, names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true
@@ -566,6 +569,7 @@ func fieldStr(v any, k string) string {
 // games, and nest's games. The tower is the linked floor list (spec
 // decision 8).
 func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int) int {
+	depot := depotLabel(b)
 	f, _ := b.Fields.(map[string]any)
 	selected := readStringField(b.Fields, "selected")
 	focus := readStringField(b.Fields, "focus")
@@ -596,7 +600,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	title := strings.ToUpper(selected)
 
 	cartNote := listNote{clip: true, source: "CARTRIDGE", sourceOn: focus == "left" || focus == "right"}
-	nestNote := listNote{clip: true, source: "NEST", sourceOn: focus == "nest"}
+	nestNote := listNote{clip: true, source: depot, sourceOn: focus == "nest"}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
 		cartItems = append(cartItems, mstr(g, "name"))
@@ -630,7 +634,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		if nestNote.sourceOn {
 			sc = r.Accent
 		}
-		r.drawTextLarge(img, "NEST", c3x, panelTop, sc)
+		r.drawTextLarge(img, depot, c3x, panelTop, sc)
 		draw.Draw(img, image.Rect(c3x, panelTop+6, c3r, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
 		r.drawText(img, msg, c3x+(c3r-c3x-len(msg)*7)/2, r.Height/2, muted)
 	} else {
@@ -670,16 +674,25 @@ func applyCopyStatus(b containerist.Block, note *listNote) {
 	}
 }
 
+// depotLabel is what the depot is called on screen: the producer's word
+// (depotName), NEST for older producers that don't send it.
+func depotLabel(b containerist.Block) string {
+	if d := strings.ToUpper(readStringField(b.Fields, "depotName")); d != "" {
+		return d
+	}
+	return "NEST"
+}
+
 // drawTabs draws the ROOK | NEST tab row over a tower front [tx, tx+tw): the
 // active side like an active floor (accent fill, dark text), the other muted.
 // With focus on the tabs the active one also gets a 2px foreground outline.
-func (r *Renderer) drawTabs(img *image.RGBA, tx, tw, y, h int, side string, focused bool, muted color.Color) {
+func (r *Renderer) drawTabs(img *image.RGBA, tx, tw, y, h int, side, depot string, focused bool, muted color.Color) {
 	fill := func(x0, y0, x1, y1 int, c color.Color) {
 		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
 	}
 	idle := color.RGBA{0x18, 0x18, 0x1e, 0xff} // same as a collapsed tower tab
 	half := tw / 2
-	for i, label := range []string{"ROOK", "NEST"} {
+	for i, label := range []string{"ROOK", depot} {
 		x0 := tx + i*half
 		x1 := x0 + half - 2
 		if i == 1 {

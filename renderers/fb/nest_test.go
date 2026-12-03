@@ -996,3 +996,31 @@ func TestBothMarkLeadsTheRow(t *testing.T) {
 		}
 	}
 }
+
+// The producer names the depot: a block with depotName "STASH" draws the
+// nest view, the tab row and the os:nest panel differently from one without
+// (which says NEST, as older producers do).
+func TestDepotNameIsDrawn(t *testing.T) {
+	stash := func(ctn string) string {
+		return strings.Replace(ctn, "CTN: screen-systems\n", "CTN: screen-systems\ndepotName: \"STASH\"\n", 1)
+	}
+	cases := []struct {
+		name string
+		ctn  string
+		w, h int
+	}{
+		{"wide nest view", nestCTN, 800, 480},
+		{"narrow tab row", tabsCTN, 480, 320},
+		{"narrow nest side", strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), 480, 320},
+		{"os:nest panel", strings.Replace(nestCTN, `selected: "snes"`, `selected: "os:nest"`, 1), 800, 480},
+	}
+	for _, c := range cases {
+		if pixHash(renderBG(t, c.ctn, c.w, c.h)) == pixHash(renderBG(t, stash(c.ctn), c.w, c.h)) {
+			t.Errorf("%s: depotName STASH draws the same as no depotName", c.name)
+		}
+	}
+	// an explicit NEST is the default
+	if pixHash(renderBG(t, nestCTN, 800, 480)) != pixHash(renderBG(t, strings.Replace(nestCTN, "CTN: screen-systems\n", "CTN: screen-systems\ndepotName: \"NEST\"\n", 1), 800, 480)) {
+		t.Error("depotName NEST differs from no depotName")
+	}
+}
