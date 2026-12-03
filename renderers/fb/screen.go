@@ -112,6 +112,9 @@ import (
 // fixed-height stack of layers. These describe one layer each.
 const (
 	towerHeight = 9 // the tower is always this many layers tall: SYSTEM expanded = GAMES tab + SYSTEM header + 7 items
+	// Limit: SYSTEM holds at most towerHeight-2 (7) items. More items grow the
+	// tower past towerHeight, and floorHeight no longer fits it above the footer
+	// at 320 px. TestSystemTowerIsNineFloors guards today's 7.
 	gamesWindow = 7 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
 	towerGap    = 6 // px of background between GAMES and SYSTEM on a split tower
 )
@@ -231,7 +234,8 @@ func (r *Renderer) drawTri(img *image.RGBA, cx, y, dir int, c color.Color) {
 // window (scrolling when long, empty-padded when short), then the
 // collapsed SYSTEM tab pinned at the bottom. SYSTEM expanded: collapsed
 // GAMES tab on top, the (selectable) SYSTEM header, its sub-items, then
-// empty floors to the fixed height.
+// empty floors to the fixed height. At most towerHeight-2 (7) items: more grow
+// the tower, which floorHeight no longer fits above the footer at 320 px.
 //
 // split (a backend that can swap cartridges): the SYSTEM header carries
 // gapAbove, so drawTower draws GAMES and SYSTEM as two separate blocks —

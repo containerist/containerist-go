@@ -178,6 +178,9 @@ func TestFooterCartStateNeverOverTheTower(t *testing.T) {
 		for _, st := range []string{"mounted", "released"} {
 			with := renderBG(t, base+"cartState: \""+st+"\"\n---\n", sz[0], sz[1])
 			without := renderBG(t, base+"---\n", sz[0], sz[1])
+			// Narrowed on purpose: the old blanket area check encoded the 7-floor
+			// geometry. This fails only when the footer overwrites non-background
+			// tower pixels (relies on New().Background being the render background).
 			// the tower's area: front + side, roof to the canvas bottom less the footer line;
 			// a footer in the empty background below the tower is fine
 			bg := New().Background
