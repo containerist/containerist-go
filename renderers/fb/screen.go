@@ -491,7 +491,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	if hintRow {
 		footerRight = px - 14
 	}
-	r.drawWifiFooter(img, b, tx, footerRight, muted)
+	r.drawWifiFooter(img, b, tx, footerRight, towerBot, muted)
 	return r.Height
 }
 
@@ -546,7 +546,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
-	r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	_, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
 
 	// The two lists share the width right of the tower evenly.
 	panelTop := top - 12
@@ -597,7 +597,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
 	}
 
-	r.drawWifiFooter(img, b, margin, r.Width-12, muted)
+	r.drawWifiFooter(img, b, margin, r.Width-12, towerBot, muted)
 	return r.Height
 }
 
@@ -915,8 +915,10 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 //
 // With a cartState it appends "  ·  Cartridge: <state>" (see
 // cartridgeFooter); right is where that must end — the canvas edge, or the
-// panel's left edge while a dialog draws its key hint on this line.
-func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right int, muted color.Color) {
+// panel's left edge while a dialog draws its key hint on this line. When it
+// doesn't fit there, it takes the line above, but only clear of the tower
+// (towerBot); otherwise it is left out for that frame.
+func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right, towerBot int, muted color.Color) {
 	wy := r.Height - 12
 	upSSID := readStringField(b.Fields, "ssid")
 	upConnected := readStringField(b.Fields, "connected") != ""
@@ -955,6 +957,9 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
 	if cx+(runeLen(sep)+len(cartLabel)+1+runeLen(cart))*7 > right {
 		cx, cy = x, wy-16
+		if cy-13 <= towerBot { // glyph top (ascent 11, plus a 2px clearance) would touch the tower
+			return // never draw over the tower: no cartridge text this frame
+		}
 	} else {
 		r.drawText(img, sep, cx, cy, muted)
 		cx += runeLen(sep) * 7

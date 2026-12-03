@@ -132,3 +132,44 @@ func TestDrawTextMiddleDotAndEnDash(t *testing.T) {
 		t.Fatal("middle dot drew nothing")
 	}
 }
+
+// The real swappable SYSTEM menu: 7 items, a 9-row split tower that reaches
+// down to the footer.
+const realOSItems = `osItems:
+  - id: "os:connect"
+    label: "Hotspot connect"
+  - id: "os:wifi"
+    label: "Wi-Fi connect"
+  - id: "os:nest"
+    label: "Nest connect"
+  - id: "os:eject"
+    label: "Eject cartridge"
+  - id: "os:clone"
+    label: "Clone cartridge"
+  - id: "os:exit"
+    label: "Exit to shell"
+  - id: "os:poweroff"
+    label: "Power off"
+`
+
+// The cartridge footer never draws over the tower: when its own line above
+// the Wi-Fi status would reach the tower, it is left out for that frame.
+func TestFooterCartStateNeverOverTheTower(t *testing.T) {
+	base := "CTN: screen-systems\nselected: \"os:eject\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\n" +
+		"hotspotActive: 1\nhotspotSsid: \"RooK-1A2B\"\n" + realOSItems +
+		"choiceTitle: \"EJECT\"\nchoiceCursor: 0\nchoiceButtons:\n  - label: \"Eject\"\n  - label: \"Cancel\"\n"
+	for _, sz := range [][2]int{{960, 360}, {480, 320}} {
+		for _, st := range []string{"mounted", "released"} {
+			with := renderBG(t, base+"cartState: \""+st+"\"\n---\n", sz[0], sz[1])
+			without := renderBG(t, base+"---\n", sz[0], sz[1])
+			// the tower's area: front + side, roof to the canvas bottom less the footer line
+			for x := 0; x < 244; x++ {
+				for y := 0; y < sz[1]-24; y++ {
+					if with.RGBAAt(x, y) != without.RGBAAt(x, y) {
+						t.Fatalf("%dx%d %s: footer drawn over the tower at (%d,%d)", sz[0], sz[1], st, x, y)
+					}
+				}
+			}
+		}
+	}
+}
