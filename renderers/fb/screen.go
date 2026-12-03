@@ -77,7 +77,8 @@
 //	nest            flag     three-column view: one tower | cartridge games |
 //	                         nest games (needs a canvas ≥ 640 wide)
 //	nestOffline / nestLoading  flags  the nest side is unknown: the nest list
-//	                         shows "nest offline" / "loading nest..." and the
+//	                         shows "nest offline" / "loading nest..." (the
+//	                         depotName, lowercased, in place of nest) and the
 //	                         floors drop their nest mark
 //	nestIndex       int      selected item within the nest list
 //	linked[]        {system, cart, nest}  the floor list; each floor carries two
@@ -514,9 +515,10 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		case readStringField(b.Fields, "replaceGame") != "":
 			r.drawReplacePanel(img, readStringField(b.Fields, "replaceGame"), readIntField(b.Fields, "replaceCursor"), px, pr, panelTop, muted, line)
 		case nestSide && (offline || loading):
-			msg := "nest offline"
+			word := strings.ToLower(depotLabel(b))
+			msg := word + " offline"
 			if loading {
-				msg = "loading nest..."
+				msg = "loading " + word + "..."
 			}
 			r.drawText(img, msg, px+(pr-px-len(msg)*7)/2, r.Height/2, muted)
 		default:
@@ -626,9 +628,10 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	}
 	if offline || loading {
 		// the message replaces the nest list, centred in column 3
-		msg := "nest offline"
+		word := strings.ToLower(depot)
+		msg := word + " offline"
 		if loading {
-			msg = "loading nest..."
+			msg = "loading " + word + "..."
 		}
 		var sc color.Color = muted
 		if nestNote.sourceOn {

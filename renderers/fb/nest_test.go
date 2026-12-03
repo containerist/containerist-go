@@ -998,8 +998,8 @@ func TestBothMarkLeadsTheRow(t *testing.T) {
 }
 
 // The producer names the depot: a block with depotName "STASH" draws the
-// nest view, the tab row and the os:nest panel differently from one without
-// (which says NEST, as older producers do).
+// nest view and the tab row differently from one without (which says NEST,
+// as older producers do).
 func TestDepotNameIsDrawn(t *testing.T) {
 	stash := func(ctn string) string {
 		return strings.Replace(ctn, "CTN: screen-systems\n", "CTN: screen-systems\ndepotName: \"STASH\"\n", 1)
@@ -1021,5 +1021,35 @@ func TestDepotNameIsDrawn(t *testing.T) {
 	// an explicit NEST is the default
 	if pixHash(renderBG(t, nestCTN, 800, 480)) != pixHash(renderBG(t, strings.Replace(nestCTN, "CTN: screen-systems\n", "CTN: screen-systems\ndepotName: \"NEST\"\n", 1), 800, 480)) {
 		t.Error("depotName NEST differs from no depotName")
+	}
+}
+
+// The offline / loading message names the depot: "stash offline" is not
+// "nest offline". Only the message band is compared, so the column title
+// (already the depot's name) does not count.
+func TestOfflineMessageNamesTheDepot(t *testing.T) {
+	stash := func(ctn string) string {
+		return strings.Replace(ctn, "CTN: screen-systems\n", "CTN: screen-systems\ndepotName: \"STASH\"\n", 1)
+	}
+	gray := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	narrow := strings.Replace(strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), `focus: "tabs"`, `focus: "left"`, 1)
+	cases := []struct {
+		name           string
+		ctn            string
+		w, h           int
+		x0, y0, x1, y1 int
+	}{
+		{"wide", nestCTN, 800, 480, 511, 200, 788, 280},
+		{"narrow", narrow, 480, 320, 244, 140, 470, 175},
+	}
+	for _, c := range cases {
+		for _, flag := range []string{"nestOffline", "nestLoading"} {
+			ctn := strings.Replace(c.ctn, "nest: 1\n", "nest: 1\n"+flag+": 1\n", 1)
+			nestN := countIn(render(t, ctn, c.w, c.h), gray, c.x0, c.y0, c.x1, c.y1)
+			stashN := countIn(render(t, stash(ctn), c.w, c.h), gray, c.x0, c.y0, c.x1, c.y1)
+			if nestN == 0 || nestN == stashN {
+				t.Errorf("%s %s: message pixels nest=%d stash=%d: the message does not name the depot", c.name, flag, nestN, stashN)
+			}
+		}
 	}
 }
