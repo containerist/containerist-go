@@ -851,9 +851,10 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 			tri(tx+20, y0+12, rw.moreDir, muted)
 			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
 		case kHeader:
-			// group headers use the large font: its wider letter tracking
-			// reads better than the squeezed normal font.
-			r.drawTextLarge(img, rw.label, lx, y0+21, txt)
+			// group headers: bold at the normal pitch, so a long cartridge
+			// label ("NO CARTRIDGE") fits beside the hint.
+			r.drawText(img, rw.label, lx, y0+21, txt)
+			r.drawText(img, rw.label, lx+1, y0+21, txt) // "bold" via x+1 overdraw
 			if rw.active {
 				chevron()
 			} else if rw.hint != 0 { // collapsed tab → which way it opens
