@@ -464,7 +464,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.away = append(note.away, fieldSet(n, "away"))
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 		}
-		r.drawPanelList(img, depot, names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true

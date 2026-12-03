@@ -1012,7 +1012,6 @@ func TestDepotNameIsDrawn(t *testing.T) {
 		{"wide nest view", nestCTN, 800, 480},
 		{"narrow tab row", tabsCTN, 480, 320},
 		{"narrow nest side", strings.Replace(tabsCTN, `side: "rook"`, `side: "nest"`, 1), 480, 320},
-		{"os:nest panel", strings.Replace(nestCTN, `selected: "snes"`, `selected: "os:nest"`, 1), 800, 480},
 	}
 	for _, c := range cases {
 		if pixHash(renderBG(t, c.ctn, c.w, c.h)) == pixHash(renderBG(t, stash(c.ctn), c.w, c.h)) {
