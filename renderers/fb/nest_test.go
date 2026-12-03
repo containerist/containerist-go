@@ -296,7 +296,7 @@ func TestNestOfflineDoesNotPanic(t *testing.T) {
 
 func TestBuildTowerRowsMarksMissing(t *testing.T) {
 	floors := []towerFloor{{ID: "c64", Label: "c64", Missing: true}, {ID: "snes", Label: "snes"}}
-	rows := buildTowerRows("snes", "GAMES", floors, nil)
+	rows := buildTowerRows("snes", "GAMES", floors, nil, false)
 	var missing, present int
 	for _, rw := range rows {
 		if rw.kind == kItem && rw.missing {

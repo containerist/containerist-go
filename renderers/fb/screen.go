@@ -8,7 +8,7 @@
 //
 //	selected        string   focused floor id: "home" | <system name> |
 //	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:exit" |
-//	                         "os:poweroff"
+//	                         "os:poweroff" | "os:eject"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
 //	name            string   cartridge name → GAMES header label
@@ -54,6 +54,14 @@
 //	                         (the choice fields also carry the os:poweroff confirm)
 //	poweringOff     flag     os:poweroff: the shutdown was confirmed
 //	powerMsg        string   os:poweroff: a failed shutdown's error
+//	split           flag     the backend can swap cartridges: GAMES and SYSTEM
+//	                         are drawn as two blocks with a gap between
+//	cartState       string   mounted | unmounted | released | absent | busy | self
+//	                         → "Cartridge: ..." in the footer, after the Wi-Fi status;
+//	                         on os:eject it picks the panel (eject / pull out / insert)
+//	osDetail        string   SYSTEM landing ("os"), when swappable: size + partitions
+//	ejectMsg / ejectMsgErr     os:eject: the last eject's outcome; err → red
+//	                         (the choice fields also carry the os:eject confirm)
 //	nest            flag     three-column view: one tower | cartridge games |
 //	                         nest games (needs a canvas ≥ 640 wide)
 //	nestOffline / nestLoading  flags  the nest side is unknown: the nest list
@@ -93,6 +101,7 @@ import (
 const (
 	towerHeight = 7 // the tower is always this many layers tall
 	gamesWindow = 5 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
+	towerGap    = 6 // px of background between GAMES and SYSTEM on a split tower
 )
 
 const (
@@ -119,6 +128,7 @@ type towerRow struct {
 	open             bool   // active group's header (dark yellow) vs collapsed tab (grey)
 	hint             int    // collapsed-tab chevron: -1 opens above, +1 opens below
 	moreDir, moreCnt int
+	gapAbove         bool // split tower: a towerGap of background above this row (the SYSTEM header)
 }
 
 // winSlot is one visible slot of a windowed list: either an item (by
@@ -197,7 +207,11 @@ func (r *Renderer) drawTri(img *image.RGBA, cx, y, dir int, c color.Color) {
 // collapsed SYSTEM tab pinned at the bottom. SYSTEM expanded: collapsed
 // GAMES tab on top, the (selectable) SYSTEM header, its sub-items, then
 // empty floors to the fixed height.
-func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) []towerRow {
+//
+// split (a backend that can swap cartridges): the SYSTEM header carries
+// gapAbove, so drawTower draws GAMES and SYSTEM as two separate blocks —
+// the cartridge apart from the machine that reads it.
+func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor, split bool) []towerRow {
 	// Home (the seam): the cartridge is shut — GAMES tab on top, SYSTEM tab
 	// at the bottom, an empty face between (the explore prompt is drawn
 	// over it). ↑ opens GAMES, ↓ opens SYSTEM.
@@ -206,7 +220,7 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) 
 		for len(rows) < towerHeight-1 {
 			rows = append(rows, towerRow{kind: kEmpty})
 		}
-		return append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1})
+		return append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1, gapAbove: split})
 	}
 
 	osMode := selected == "os" || strings.HasPrefix(selected, "os:")
@@ -239,11 +253,11 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor) 
 		rows = append(rows, win...)
 		// Scent: SYSTEM is the bottom floor so it's discoverable from here
 		// (↓ passes through home — the closed cartridge — on the way).
-		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1})
+		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", hint: 1, gapAbove: split})
 	} else {
 		// Scent: GAMES stays the top floor (↑ passes through home).
 		rows = append(rows, towerRow{kind: kHeader, label: gamesLabel, hint: -1})
-		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", open: true, active: selected == "os"})
+		rows = append(rows, towerRow{kind: kHeader, label: "SYSTEM", open: true, active: selected == "os", gapAbove: split})
 		for _, it := range osItems {
 			rows = append(rows, towerRow{kind: kItem, label: strings.ToUpper(it.Label), active: it.ID == selected})
 		}
@@ -312,7 +326,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	for _, it := range asSlice(f["osItems"]) {
 		osItems = append(osItems, towerFloor{ID: mstr(it, "id"), Label: mstr(it, "label")})
 	}
-	rows := buildTowerRows(selected, gamesLabel, systems, osItems)
+	split := readStringField(b.Fields, "split") != ""
+	rows := buildTowerRows(selected, gamesLabel, systems, osItems, split)
 
 	tx := 20
 	geom := towerGeom{tx: tx, tw: 150, floorH: 30, depth: 34}
@@ -334,7 +349,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	// Home: the explore prompt on the cartridge's (empty) face.
 	if selected == "home" {
 		lines := []string{"press up/down", "to explore", "cartridge"}
-		midY := (towerTop + floorH + towerBot - floorH) / 2 // centre of the empty middle
+		midBot := towerBot - floorH // the SYSTEM tab's top (and the gap's, when split)
+		if split {
+			midBot -= towerGap
+		}
+		midY := (towerTop + floorH + midBot) / 2 // centre of the empty middle
 		lineH := 20
 		startY := midY - lineH + 4
 		cx := (tx + fr) / 2
@@ -343,14 +362,13 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 	}
 
-	r.drawWifiFooter(img, b, tx, muted)
-
 	// ── right: panel for the selected floor ────────────────────────
 	// Anchored high (just under the title breadcrumb), independent of the
 	// now-centred tower, so the list keeps its full odd row count (a
 	// scrolled selection always sits dead-centre — see drawPanelList).
 	px := 244
 	panelTop := top - 12
+	hintRow := false // the panel draws its key hint on the footer line (from px on)
 	switch {
 	case selected == "os":
 		r.drawSystemPanel(img, b, px, panelTop, muted, line)
@@ -367,16 +385,26 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawExitPanel(img, px, panelTop, muted)
 	case selected == "os:poweroff":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			hintRow = true
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
 		r.drawPowerPanel(img, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
+	case selected == "os:eject":
+		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			hintRow = true
+			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			break
+		}
+		r.drawEjectPanel(img, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", px, panelTop, muted)
 	case selected == "os:nest":
 		if readStringField(b.Fields, "entry") != "" {
+			hintRow = true
 			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
 			break
 		}
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
+			hintRow = true
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
@@ -397,14 +425,17 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
+			hintRow = true
 			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
 			break
 		}
 		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
+			hintRow = true
 			r.drawDisconnectPanel(img, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
 		if ks := readStringField(b.Fields, "knownSsid"); ks != "" {
+			hintRow = true
 			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
@@ -456,6 +487,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	}
+	footerRight := r.Width - 12
+	if hintRow {
+		footerRight = px - 14
+	}
+	r.drawWifiFooter(img, b, tx, footerRight, muted)
 	return r.Height
 }
 
@@ -506,7 +542,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	if gamesLabel == "" {
 		gamesLabel = "GAMES"
 	}
-	rows := buildTowerRows(selected, gamesLabel, linkedFloors(b), nil)
+	rows := buildTowerRows(selected, gamesLabel, linkedFloors(b), nil, false)
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
@@ -561,7 +597,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
 	}
 
-	r.drawWifiFooter(img, b, margin, muted)
+	r.drawWifiFooter(img, b, margin, r.Width-12, muted)
 	return r.Height
 }
 
@@ -696,9 +732,30 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	// from the roof's top (depth/2 above the front) to the front bottom;
 	// centring that bounding box sits the front a touch low, balancing the
 	// roof's weight up top.
-	boundingH := len(rows)*floorH + depth/2
+	// A split tower (a row with gapAbove) is two blocks: every row from
+	// the first gapAbove one on sits towerGap lower, with background
+	// between.
+	gapAt, gap := len(rows), 0
+	for j, rw := range rows {
+		if rw.gapAbove {
+			gapAt, gap = j, towerGap
+			break
+		}
+	}
+	rowY := func(j int) int {
+		if j >= gapAt {
+			return towerTop + j*floorH + gap
+		}
+		return towerTop + j*floorH
+	}
+	boundingH := len(rows)*floorH + gap + depth/2
 	towerTop = (r.Height-boundingH)/2 + depth/2 + g.dy
-	towerBot = towerTop + len(rows)*floorH
+	towerBot = towerTop + len(rows)*floorH + gap
+	// blocks: the front's [top, bottom) of each prism (one, or two when split)
+	blocks := [][2]int{{towerTop, towerBot}}
+	if gap > 0 {
+		blocks = [][2]int{{towerTop, rowY(gapAt) - gap}, {rowY(gapAt), towerBot}}
+	}
 
 	sx := func(x, i int) int { return x + i } // the i-th column of a receding edge from x
 	sideX := fr                               // the side plane starts at the front's right edge
@@ -745,14 +802,14 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 
 	// side faces first (so the front edges sit on top of them)
 	for j, rw := range rows {
-		y0 := towerTop + j*floorH
+		y0 := rowY(j)
 		sideBand(y0, y0+floorH, rowSide(rw))
 	}
 	roof(towerTop, panelTopC)
 
 	// fronts: each row's face + groove, then its content.
 	for j, rw := range rows {
-		y0 := towerTop + j*floorH
+		y0 := rowY(j)
 		var front, txt color.Color
 		switch {
 		case rw.kind == kItem && rw.missing:
@@ -825,17 +882,21 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		}
 	}
 
-	// outline: front rectangle + receding edges + roof back edges
-	lhline(tx, fr, towerTop, line)
-	lhline(tx, fr, towerBot, line)
-	fill(tx, towerTop, tx+1, towerBot, line)
-	fill(fr-1, towerTop, fr, towerBot, line)
-	diagFrom(sideX, towerTop, line)
-	diagFrom(sideX, towerBot-1, line)
-	diagFrom(tx, towerTop, line)
+	// outline per block: front rectangle + receding edges; the roof's back
+	// edges on the top block (a lower block's top hides under the one above)
 	backX := sx(sideX, depth) // the side plane's back edge
+	for _, bl := range blocks {
+		top, bot := bl[0], bl[1]
+		lhline(tx, fr, top, line)
+		lhline(tx, fr, bot, line)
+		fill(tx, top, tx+1, bot, line)
+		fill(fr-1, top, fr, bot, line)
+		diagFrom(sideX, top, line)
+		diagFrom(sideX, bot-1, line)
+		fill(backX, top-depth/2, backX+1, bot-depth/2, line)
+	}
+	diagFrom(tx, towerTop, line)
 	lhline(sx(tx, depth), sx(fr, depth), towerTop-depth/2, line)
-	fill(backX, towerTop-depth/2, backX+1, towerBot-depth/2, line)
 	return towerTop, towerBot
 }
 
@@ -851,7 +912,11 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 //	                       / "<ssid> (connected)"          (active)
 //	hotspot, nobody      → "Hotspot: <ssid> (waiting)"     (muted)
 //	neither              → "Wi-Fi: not connected"          (muted)
-func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x int, muted color.Color) {
+//
+// With a cartState it appends "  ·  Cartridge: <state>" (see
+// cartridgeFooter); right is where that must end — the canvas edge, or the
+// panel's left edge while a dialog draws its key hint on this line.
+func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right int, muted color.Color) {
 	wy := r.Height - 12
 	upSSID := readStringField(b.Fields, "ssid")
 	upConnected := readStringField(b.Fields, "connected") != ""
@@ -878,7 +943,47 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x int, 
 	}
 	r.drawText(img, label, x, wy, muted)
 	r.drawText(img, val, x+(len(label)+1)*7, wy, valColor)
+
+	// The cartridge state follows on the same line, after a dot. When the
+	// two don't fit the canvas (narrow screens, long SSIDs), it takes its
+	// own line just above instead of running off the edge.
+	cart, cartColor := cartridgeFooter(readStringField(b.Fields, "cartState"), r.Accent, muted)
+	if cart == "" {
+		return
+	}
+	const sep, cartLabel = "  ·  ", "Cartridge:"
+	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
+	if cx+(runeLen(sep)+len(cartLabel)+1+runeLen(cart))*7 > right {
+		cx, cy = x, wy-16
+	} else {
+		r.drawText(img, sep, cx, cy, muted)
+		cx += runeLen(sep) * 7
+	}
+	r.drawText(img, cartLabel, cx, cy, muted)
+	r.drawText(img, cart, cx+(len(cartLabel)+1)*7, cy, cartColor)
 }
+
+// cartridgeFooter maps the block's cartState to the footer's cartridge text
+// and colour (bright while it is in use, muted otherwise); "" = no state.
+func cartridgeFooter(state string, accent, muted color.Color) (string, color.Color) {
+	switch state {
+	case "mounted":
+		return "mounted", accent
+	case "unmounted":
+		return "not mounted", muted
+	case "released":
+		return "ejected – safe to remove", muted
+	case "absent":
+		return "none", muted
+	case "busy":
+		return "busy", accent
+	case "self":
+		return "running from it", muted
+	}
+	return "", muted
+}
+
+func runeLen(s string) int { return len([]rune(s)) }
 
 // drawPanelList renders a right-panel list (games, Wi-Fi networks) with
 // the same windowed-scroll pattern as the tower: a fixed visible window
@@ -1251,6 +1356,14 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 	summary := readStringField(b.Fields, "osSummary")
 	if summary != "" {
 		r.drawText(img, summary, px, y, r.Secondary)
+		y += 18
+	}
+	// size + partitions (a backend that can swap cartridges)
+	if detail := readStringField(b.Fields, "osDetail"); detail != "" {
+		for _, ln := range wrapLines(detail, (r.Width-12-px)/7) {
+			r.drawText(img, ln, px, y, muted)
+			y += 18
+		}
 	}
 }
 
@@ -1303,6 +1416,44 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, going bool, msg string, px, p
 	r.drawText(img, "the screen is dark.", px, y, muted)
 	if msg != "" {
 		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
+	}
+}
+
+// drawEjectPanel renders the "Eject cartridge" view per cartridge state:
+// → asks to eject a present cartridge; after the eject it says to pull it
+// out; with none in the slot it asks for one. msg is the last eject's
+// outcome, in red when err (e.g. the cartridge is in use).
+func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, px, panelTop int, muted color.Color) {
+	right := r.Width - 12
+	title, body := "EJECT CARTRIDGE", "Press > to eject the cartridge."
+	switch state {
+	case "released":
+		title, body = "PULL OUT THE CARTRIDGE", "It is safe to remove now."
+	case "absent":
+		title, body = "INSERT A CARTRIDGE", ""
+	}
+	// a title too wide for a narrow panel wraps (large font: 12px per char)
+	titleLines := wrapLines(title, (right-px)/12)
+	for i, ln := range titleLines {
+		r.drawTextLarge(img, ln, px, panelTop+18+i*20, r.Accent)
+	}
+	extra := (len(titleLines) - 1) * 20
+	hline(img, px, right, panelTop+27+extra, r.Foreground)
+	y := panelTop + 46 + extra
+	if body != "" {
+		r.drawText(img, body, px, y, r.Foreground)
+		y += 28
+	}
+	if msg == "" {
+		return
+	}
+	var c color.Color = muted
+	if err {
+		c = errorRed
+	}
+	for _, ln := range wrapLines(msg, (right-px)/7) {
+		r.drawText(img, ln, px, y, c)
+		y += 18
 	}
 }
 

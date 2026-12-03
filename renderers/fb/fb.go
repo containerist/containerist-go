@@ -375,7 +375,21 @@ func (r *Renderer) drawText(img *image.RGBA, text string, x, y int, c color.Colo
 		Face: basicfont.Face7x13,
 		Dot:  fixed.P(x, y),
 	}
-	d.DrawString(text)
+	if !strings.ContainsAny(text, "·–") {
+		d.DrawString(text)
+		return
+	}
+	// basicfont is ASCII-only: an en dash becomes "-", a middle dot is
+	// drawn as a 2×2 dot at mid x-height, each in its own 7px cell.
+	for _, part := range strings.SplitAfter(strings.ReplaceAll(text, "–", "-"), "·") {
+		seg, dot := strings.CutSuffix(part, "·")
+		d.DrawString(seg)
+		if dot {
+			cx := d.Dot.X.Round() + 2
+			draw.Draw(img, image.Rect(cx, y-5, cx+2, y-3), d.Src, image.Point{}, draw.Src)
+			d.Dot.X += fixed.I(7)
+		}
+	}
 }
 
 // drawTextLarge draws the same 7×13 font but doubled in width for a

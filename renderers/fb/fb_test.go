@@ -67,7 +67,7 @@ func TestTowerAlwaysFixedHeight(t *testing.T) {
 		{"min/connect", minSystems, "os:connect"},
 	}
 	for _, c := range cases {
-		rows := buildTowerRows(c.selected, "GAMES", c.systems, osItems)
+		rows := buildTowerRows(c.selected, "GAMES", c.systems, osItems, false)
 		if len(rows) != towerHeight {
 			t.Errorf("%s: got %d rows, want %d", c.name, len(rows), towerHeight)
 		}
@@ -77,7 +77,7 @@ func TestTowerAlwaysFixedHeight(t *testing.T) {
 // A full cartridge in GAMES mode scrolls: a fixed window of systems with
 // a "+N more" indicator, the SYSTEM tab pinned below, no empty padding.
 func TestFullCartridgeGamesScrolls(t *testing.T) {
-	rows := buildTowerRows("snes", "GAMES", fullSystems, osItems)
+	rows := buildTowerRows("snes", "GAMES", fullSystems, osItems, false)
 
 	if rows[0].kind != kHeader || rows[0].label != "GAMES" || !rows[0].open {
 		t.Errorf("row 0 should be the open GAMES header, got %+v", rows[0])
@@ -101,7 +101,7 @@ func TestFullCartridgeGamesScrolls(t *testing.T) {
 // A short cartridge in GAMES mode pads with empty, unselectable floors so
 // the tower stays full height — and never scrolls.
 func TestShortCartridgePadsWithEmptyFloors(t *testing.T) {
-	rows := buildTowerRows("snes", "GAMES", minSystems, osItems)
+	rows := buildTowerRows("snes", "GAMES", minSystems, osItems, false)
 
 	header, item, more, empty := counts(rows)
 	if more != 0 {
@@ -129,7 +129,7 @@ func TestShortCartridgePadsWithEmptyFloors(t *testing.T) {
 // cartridge size.
 func TestOSExpandedLayout(t *testing.T) {
 	for _, sys := range [][]towerFloor{fullSystems, minSystems} {
-		rows := buildTowerRows("os:connect", "GAMES", sys, osItems)
+		rows := buildTowerRows("os:connect", "GAMES", sys, osItems, false)
 
 		if rows[0].kind != kHeader || rows[0].label != "GAMES" || rows[0].open || rows[0].hint != -1 {
 			t.Errorf("row 0 should be the GAMES scent tab (↑), got %+v", rows[0])
@@ -150,7 +150,7 @@ func TestOSExpandedLayout(t *testing.T) {
 // no active floor. Each open group keeps the OTHER group's label as its
 // inner-edge tab (information scent) — ↑/↓ pass through home en route.
 func TestHomeAndScent(t *testing.T) {
-	home := buildTowerRows("home", "GAMES", fullSystems, osItems)
+	home := buildTowerRows("home", "GAMES", fullSystems, osItems, false)
 	if len(home) != towerHeight {
 		t.Fatalf("home: got %d rows, want %d", len(home), towerHeight)
 	}
@@ -166,12 +166,12 @@ func TestHomeAndScent(t *testing.T) {
 	}
 
 	// GAMES open → SYSTEM scent tab (↓) at the bottom.
-	games := buildTowerRows("snes", "GAMES", fullSystems, osItems)
+	games := buildTowerRows("snes", "GAMES", fullSystems, osItems, false)
 	if g := games[len(games)-1]; g.kind != kHeader || g.label != "SYSTEM" || g.hint != 1 {
 		t.Errorf("GAMES-open bottom should be the SYSTEM scent tab (↓), got %+v", g)
 	}
 	// SYSTEM open → GAMES scent tab (↑) at the top.
-	sys := buildTowerRows("os:connect", "GAMES", fullSystems, osItems)
+	sys := buildTowerRows("os:connect", "GAMES", fullSystems, osItems, false)
 	if s := sys[0]; s.kind != kHeader || s.label != "GAMES" || s.hint != -1 {
 		t.Errorf("SYSTEM-open top should be the GAMES scent tab (↑), got %+v", s)
 	}
@@ -220,7 +220,7 @@ func TestWindowList(t *testing.T) {
 // The SYSTEM landing floor ("os") is itself selectable: its header is
 // both open and active.
 func TestSystemRootSelectable(t *testing.T) {
-	rows := buildTowerRows("os", "GAMES", fullSystems, osItems)
+	rows := buildTowerRows("os", "GAMES", fullSystems, osItems, false)
 	if rows[1].label != "SYSTEM" || !rows[1].open || !rows[1].active {
 		t.Errorf("the SYSTEM header should be open and active when selected, got %+v", rows[1])
 	}

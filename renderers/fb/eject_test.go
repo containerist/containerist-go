@@ -1,0 +1,134 @@
+package fb
+
+import (
+	"image"
+	"image/color"
+	"strings"
+	"testing"
+)
+
+const ejectCTN = `CTN: screen-systems
+selected: "os:eject"
+name: "games"
+focus: "left"
+panelIndex: 0
+split: 1
+cartState: "mounted"
+osItems:
+  - id: "os:eject"
+    label: "Eject cartridge"
+---
+`
+
+func TestEjectPanelPerState(t *testing.T) {
+	r := New()
+	mounted := renderBG(t, ejectCTN, 960, 360)
+	if n := countIn(mounted, r.Accent, 244, 30, 700, 60); n < 40 {
+		t.Fatalf("eject title missing: %d", n)
+	}
+	released := renderBG(t, strings.Replace(ejectCTN, `"mounted"`, `"released"`, 1), 960, 360)
+	absent := renderBG(t, strings.Replace(ejectCTN, `"mounted"`, `"absent"`, 1), 960, 360)
+	if pixHash(released) == pixHash(mounted) || pixHash(absent) == pixHash(released) {
+		t.Fatal("mounted, released and absent must draw different panels")
+	}
+}
+
+func TestSplitTowerDiffersFromClosed(t *testing.T) {
+	home := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\n---\n"
+	plain := pixHash(renderBG(t, home, 960, 360))
+	split := pixHash(renderBG(t, strings.Replace(home, "---\n", "split: 1\n---\n", 1), 960, 360))
+	if plain == split {
+		t.Fatal("split must draw a gap between GAMES and SYSTEM")
+	}
+}
+
+func TestFooterCartState(t *testing.T) {
+	home := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\n---\n"
+	plain := renderBG(t, home, 960, 360)
+	with := renderBG(t, strings.Replace(home, "---\n", "cartState: \"mounted\"\n---\n", 1), 960, 360)
+	r := New()
+	// the footer line sits at height-12; the cartridge text is right of the Wi-Fi text
+	if countIn(with, r.Accent, 200, 360-20, 600, 360) <= countIn(plain, r.Accent, 200, 360-20, 600, 360) {
+		t.Fatal("mounted cartridge state must add accent text to the footer")
+	}
+}
+
+func TestBuildTowerRowsSplitMarksSystemHeader(t *testing.T) {
+	for _, sel := range []string{"home", "nes", "os"} {
+		rows := buildTowerRows(sel, "games", []towerFloor{{ID: "nes", Label: "nes"}}, []towerFloor{{ID: "os:eject", Label: "Eject cartridge"}}, true)
+		n := 0
+		for _, rw := range rows {
+			if rw.gapAbove {
+				n++
+				if rw.label != "SYSTEM" {
+					t.Fatalf("%s: gap above %q, want SYSTEM", sel, rw.label)
+				}
+			}
+		}
+		if n != 1 {
+			t.Fatalf("%s: %d gaps, want 1", sel, n)
+		}
+	}
+}
+
+// A dialog draws its key hint on the footer line from the panel's edge on:
+// the cartridge state then takes its own line above the Wi-Fi status.
+func TestFooterCartStateClearsDialogHint(t *testing.T) {
+	r := New()
+	dialog := strings.Replace(ejectCTN, "---\n", `choiceTitle: "EJECT"
+choiceCursor: 0
+choiceButtons:
+  - label: "Eject"
+  - label: "Cancel"
+---
+`, 1)
+	img := renderBG(t, dialog, 960, 360)
+	if n := countIn(img, r.Accent, 244, 360-20, 960, 360); n != 0 {
+		t.Fatalf("cartridge state runs into the dialog hint: %d accent pixels", n)
+	}
+	if n := countIn(img, r.Accent, 20, 360-40, 240, 360-20); n == 0 {
+		t.Fatal("cartridge state missing above the Wi-Fi line")
+	}
+}
+
+// On a narrow canvas a long Wi-Fi + cartridge line doesn't fit: the
+// cartridge state takes its own line instead of running off the edge.
+func TestFooterCartStateWrapsOnNarrowCanvas(t *testing.T) {
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	ctn := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nhotspotActive: 1\nhotspotSsid: \"RooK-1A2B\"\ncartState: \"released\"\n---\n"
+	// "Hotspot: RooK-1A2B (waiting)" ends at x=216; with "  ·  Cartridge:
+	// ejected – safe to remove" the line would need 68 columns of 64.
+	img := renderBG(t, ctn, 480, 320)
+	if n := countIn(img, muted, 230, 320-20, 480, 320); n != 0 {
+		t.Fatalf("cartridge state on the Wi-Fi line of a narrow canvas: %d", n)
+	}
+	if n := countIn(img, muted, 20, 320-36, 240, 320-20); n < 40 {
+		t.Fatalf("cartridge state missing above the Wi-Fi line: %d", n)
+	}
+	// the wide canvas keeps it on the one line
+	wide := renderBG(t, ctn, 960, 360)
+	if n := countIn(wide, muted, 230, 360-20, 600, 360); n < 40 {
+		t.Fatalf("wide canvas: cartridge state not on the Wi-Fi line: %d", n)
+	}
+}
+
+// basicfont is ASCII-only: the footer's "·" and "–" must not draw the
+// replacement box. The dot is a 2×2 square; the dash is a hyphen.
+func TestDrawTextMiddleDotAndEnDash(t *testing.T) {
+	r := New()
+	white := color.RGBA{0xff, 0xff, 0xff, 0xff}
+	text := func(s string) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 40, 20))
+		r.drawText(img, s, 0, 15, white)
+		return img
+	}
+	if n := countIn(text("·"), white, 0, 0, 40, 20); n != 4 {
+		t.Fatalf("middle dot: %d pixels, want a 2x2 dot", n)
+	}
+	if pixHash(text("a–b")) != pixHash(text("a-b")) {
+		t.Fatal("en dash must draw as a hyphen")
+	}
+	if pixHash(text("a·b")) == pixHash(text("a b")) {
+		t.Fatal("middle dot drew nothing")
+	}
+}
