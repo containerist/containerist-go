@@ -132,6 +132,7 @@ const (
 	// at 320 px. TestSystemTowerIsNineFloors guards today's 7.
 	gamesWindow = 7 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
 	towerGap    = 6 // px of background between GAMES and SYSTEM on a split tower
+	headerPitch = 9 // px per letter in a group header: 7 + 2 between bold letters
 )
 
 // floorHeight is one floor's height in px: 30 on a normal screen, smaller
@@ -931,12 +932,14 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 			tri(tx+20, y0+12, rw.moreDir, muted)
 			r.drawText(img, fmt.Sprintf("+%d more", rw.moreCnt), tx+34, y0+20, muted)
 		case kHeader:
-			// group headers: bold at the normal pitch, so a long cartridge
-			// label ("NO CARTRIDGE") fits beside the hint. A longer one
+			// group headers: bold, 2 px between letters (bold glyphs at
+			// the normal pitch melt together), so a long cartridge label
+			// ("NO CARTRIDGE") still fits beside the hint. A longer one
 			// (a card's OS name) is clipped short of the hint/chevron.
-			label := clipText(rw.label, (fr-22-lx)/7)
-			r.drawText(img, label, lx, y0+21, txt)
-			r.drawText(img, label, lx+1, y0+21, txt) // "bold" via x+1 overdraw
+			for i, ch := range ascii(clipText(rw.label, (fr-22-lx)/headerPitch)) {
+				r.drawText(img, string(ch), lx+i*headerPitch, y0+21, txt)
+				r.drawText(img, string(ch), lx+i*headerPitch+1, y0+21, txt) // "bold" via x+1 overdraw
+			}
 			if rw.active {
 				chevron()
 			} else if rw.hint != 0 { // collapsed tab → which way it opens
