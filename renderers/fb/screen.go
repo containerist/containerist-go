@@ -70,6 +70,8 @@
 //	                         are drawn as two blocks with a gap between
 //	cartState       string   mounted | unmounted | released | absent | busy | self
 //	                         → "Cartridge: ..." in the footer, after the Wi-Fi status;
+//	stashFree       string   the stash's room, e.g. "7.4 GB" → "Stash: 7.4 GB free"
+//	                         in the footer after the cartridge part (wraps with it)
 //	                         on os:eject it picks the panel (eject / pull out / insert)
 //	osDetail        string   SYSTEM landing ("os"), when swappable: size + partitions
 //	ejectMsg / ejectMsgErr     os:eject: the last eject's outcome; err → red
@@ -973,7 +975,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 //	neither              → "Wi-Fi: not connected"          (muted)
 //
 // With a cartState it appends "  ·  Cartridge: <state>" (see
-// cartridgeFooter); right is where that must end — the canvas edge, or the
+// cartridgeFooter), and with a stashFree "  ·  Stash: <room> free"; right is where that must end — the canvas edge, or the
 // panel's left edge while a dialog draws its key hint on this line. When it
 // doesn't fit there, it takes the line above, but only clear of the tower
 // (towerBot); otherwise it is left out for that frame.
@@ -1005,26 +1007,35 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 	r.drawText(img, label, x, wy, muted)
 	r.drawText(img, val, x+(len(label)+1)*7, wy, valColor)
 
-	// The cartridge state follows on the same line, after a dot. When the
-	// two don't fit the canvas (narrow screens, long SSIDs), it takes its
-	// own line just above instead of running off the edge.
+	// The cartridge state, then the stash's room, follow on the same line,
+	// each after a dot. A part that doesn't fit the canvas (narrow screens,
+	// long SSIDs) starts the next line up, without the dot; a line that
+	// would touch the tower is left out for that frame.
 	cart, cartColor := cartridgeFooter(readStringField(b.Fields, "cartState"), r.Accent, muted)
-	if cart == "" {
+	stash := readStringField(b.Fields, "stashFree")
+	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
+	part := func(plabel, pval string, pcolor color.Color) bool {
+		const sep = "  ·  "
+		if cx+(runeLen(sep)+len(plabel)+1+runeLen(pval))*7 > right {
+			cx, cy = x, cy-16
+			if cy-13 <= towerBot { // glyph top (ascent 11, plus a 2px clearance) would touch the tower
+				return false // never draw over the tower
+			}
+		} else {
+			r.drawText(img, sep, cx, cy, muted)
+			cx += runeLen(sep) * 7
+		}
+		r.drawText(img, plabel, cx, cy, muted)
+		r.drawText(img, pval, cx+(len(plabel)+1)*7, cy, pcolor)
+		cx += (len(plabel) + 1 + runeLen(pval)) * 7
+		return true
+	}
+	if cart != "" && !part("Cartridge:", cart, cartColor) {
 		return
 	}
-	const sep, cartLabel = "  ·  ", "Cartridge:"
-	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
-	if cx+(runeLen(sep)+len(cartLabel)+1+runeLen(cart))*7 > right {
-		cx, cy = x, wy-16
-		if cy-13 <= towerBot { // glyph top (ascent 11, plus a 2px clearance) would touch the tower
-			return // never draw over the tower: no cartridge text this frame
-		}
-	} else {
-		r.drawText(img, sep, cx, cy, muted)
-		cx += runeLen(sep) * 7
+	if stash != "" {
+		part("Stash:", stash+" free", r.Accent)
 	}
-	r.drawText(img, cartLabel, cx, cy, muted)
-	r.drawText(img, cart, cx+(len(cartLabel)+1)*7, cy, cartColor)
 }
 
 // cartridgeFooter maps the block's cartState to the footer's cartridge text
