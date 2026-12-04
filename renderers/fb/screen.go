@@ -11,7 +11,13 @@
 //	                         "os:poweroff" | "os:eject"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
-//	name            string   cartridge name → GAMES header label
+//	name            string   the GAMES header label: "games" (a role, not the name)
+//	cartName        string   the cartridge's full German name incl. " · CODE":
+//	                         top left above the tower, wrapped to its width, in as
+//	                         many lines as fit (the code always shown); empty → nothing
+//	cartCode        string   the 4-char code at the end of cartName (kept whole when
+//	                         the name is clipped); the released eject panel names the
+//	                         cartridge with cartName too
 //	connected       flag     upstream Wi-Fi joined
 //	ssid            string   upstream Wi-Fi SSID
 //	hotspotActive   flag     the rook's own AP is up
@@ -378,6 +384,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	focusTabs := tabs && readStringField(b.Fields, "focus") == "tabs"
 	towerTop, towerBot := r.drawTower(img, rows, geom, focusRight || focusTabs, muted, line)
 	fr := tx + 150
+	roof := towerTop - geom.depth/2 - geom.dy // the roof's top, were there no tab row
+	if tabs {
+		roof -= tabH + 2
+	}
+	r.drawCartName(img, b, tx, 150/7, roof)
 	if tabs {
 		side := "rook"
 		if nestSide {
@@ -445,7 +456,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		r.drawEjectPanel(img, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", px, panelTop, muted)
+		r.drawEjectPanel(img, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), px, panelTop, muted)
 	case selected == "os:nest":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true
@@ -604,7 +615,8 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
-	_, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	towerTop, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	r.drawCartName(img, b, tx, tw/7, towerTop-depth/2)
 
 	// The two lists share the width right of the tower evenly.
 	panelTop := top - 12
@@ -1550,12 +1562,15 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, going bool, msg string, px, p
 // → asks to eject a present cartridge; after the eject it says to pull it
 // out; with none in the slot it asks for one. msg is the last eject's
 // outcome, in red when err (e.g. the cartridge is in use).
-func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, px, panelTop int, muted color.Color) {
+func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, name string, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
 	title, body := "EJECT CARTRIDGE", "Press > to eject the cartridge."
 	switch state {
 	case "released":
 		title, body = "PULL OUT THE CARTRIDGE", "It is safe to remove now."
+		if name != "" { // an ejected cartridge is still that cartridge
+			body = germanASCII.Replace(name) + " ejected. It is safe to remove now."
+		}
 	case "absent":
 		title, body = "INSERT A CARTRIDGE", ""
 	}
@@ -1568,8 +1583,12 @@ func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, 
 	hline(img, px, right, panelTop+27+extra, r.Foreground)
 	y := panelTop + 46 + extra
 	if body != "" {
-		r.drawText(img, body, px, y, r.Foreground)
-		y += 28
+		bodyLines := wrapLines(body, (right-px)/7)
+		for _, ln := range bodyLines {
+			r.drawText(img, ln, px, y, r.Foreground)
+			y += 16
+		}
+		y += 12
 	}
 	if msg == "" {
 		return
