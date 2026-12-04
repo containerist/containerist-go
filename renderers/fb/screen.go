@@ -1569,7 +1569,7 @@ func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, 
 	case "released":
 		title, body = "PULL OUT THE CARTRIDGE", "It is safe to remove now."
 		if name != "" { // an ejected cartridge is still that cartridge
-			body = germanASCII.Replace(name) + " ejected. It is safe to remove now."
+			body = name + " ejected. It is safe to remove now."
 		}
 	case "absent":
 		title, body = "INSERT A CARTRIDGE", ""

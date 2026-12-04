@@ -15,10 +15,6 @@ const (
 	cartNameGap   = 4  // px kept clear above the roof (or the tab row)
 )
 
-// germanASCII: the 7x13 font is ASCII-only, so the name is drawn the way
-// German is written without umlauts.
-var germanASCII = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
-
 // cartNameLines wraps the cartridge's full name ("... · CODE") into lines of
 // at most cols columns and at most maxLines lines. The code stays on the last
 // line with the word before it, never alone. When the name needs more lines
@@ -28,7 +24,7 @@ func cartNameLines(full, code string, cols, maxLines int) []string {
 	if maxLines <= 0 || cols < 8 {
 		return nil
 	}
-	s, code := germanASCII.Replace(full), germanASCII.Replace(code)
+	s := full
 	tail := ""
 	if code != "" && strings.HasSuffix(s, " · "+code) {
 		s, tail = strings.TrimSuffix(s, " · "+code), " · "+code

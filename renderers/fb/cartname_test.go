@@ -1,6 +1,7 @@
 package fb
 
 import (
+	"image"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -47,11 +48,24 @@ func TestCartNameLinesClips(t *testing.T) {
 	}
 }
 
-// The font is ASCII-only: umlauts are drawn as ae/oe/ue.
-func TestCartNameLinesTransliterates(t *testing.T) {
-	got := strings.Join(cartNameLines("Müde Drifthöhle · AB23", "AB23", 40, 3), "|")
-	if got != "Muede Drifthoehle · AB23" {
-		t.Fatalf("got %q", got)
+// The font is ASCII-only: drawText draws umlauts as ae/oe/ue and ß as ss,
+// in every text (names, game names, SSIDs, OS names).
+func TestDrawTextTransliterates(t *testing.T) {
+	r := New()
+	draw := func(s string) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 200, 20))
+		r.drawText(img, s, 2, 14, r.Foreground)
+		return img
+	}
+	for _, c := range [][2]string{
+		{"Müde", "Muede"},
+		{"Ärger Öl Übel", "Aerger Oel Uebel"},
+		{"Drifthöhle Straße", "Drifthoehle Strasse"},
+		{"Müde · AB23", "Muede · AB23"},
+	} {
+		if pixHash(draw(c[0])) != pixHash(draw(c[1])) {
+			t.Fatalf("%q does not draw like %q", c[0], c[1])
+		}
 	}
 }
 

@@ -368,7 +368,12 @@ func (r *Renderer) drawLine(img *image.RGBA, text string, y int, c color.Color) 
 	return y + 16
 }
 
+// germanASCII: the 7x13 font is ASCII-only, so every text is drawn the way
+// German is written without umlauts (drawText, the one place).
+var germanASCII = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
+
 func (r *Renderer) drawText(img *image.RGBA, text string, x, y int, c color.Color) {
+	text = germanASCII.Replace(text)
 	d := &font.Drawer{
 		Dst:  img,
 		Src:  &image.Uniform{c},
