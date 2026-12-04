@@ -537,7 +537,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	if hintRow {
 		footerRight = px - 14
 	}
-	r.drawWifiFooter(img, b, tx, footerRight, towerBot, muted)
+	r.drawWifiFooter(img, b, tx, footerRight, px, towerBot, muted)
 	return r.Height
 }
 
@@ -646,7 +646,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
 	}
 
-	r.drawWifiFooter(img, b, margin, r.Width-12, towerBot, muted)
+	r.drawWifiFooter(img, b, margin, r.Width-12, margin, towerBot, muted)
 	return r.Height
 }
 
@@ -979,7 +979,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 // panel's left edge while a dialog draws its key hint on this line. When it
 // doesn't fit there, it takes the line above, but only clear of the tower
 // (towerBot); otherwise it is left out for that frame.
-func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right, towerBot int, muted color.Color) {
+func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right, panelX, towerBot int, muted color.Color) {
 	wy := r.Height - 12
 	upSSID := readStringField(b.Fields, "ssid")
 	upConnected := readStringField(b.Fields, "connected") != ""
@@ -1016,10 +1016,21 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
 	part := func(plabel, pval string, pcolor color.Color) bool {
 		const sep = "  ·  "
-		if cx+(runeLen(sep)+len(plabel)+1+runeLen(pval))*7 > right {
+		w := (len(plabel) + 1 + runeLen(pval)) * 7
+		if cx+runeLen(sep)*7+w > right {
+			// Only the hint row's own line is bound by right; the lines
+			// above it have the whole canvas.
 			cx, cy = x, cy-16
+			if cy < wy {
+				right = r.Width - 12
+			}
 			if cy-13 <= towerBot { // glyph top (ascent 11, plus a 2px clearance) would touch the tower
-				return false // never draw over the tower
+				// Never over the tower: the panel's left edge, right of
+				// it, is empty down here.
+				cx = panelX
+				if panelX <= x || cx+w > r.Width-12 {
+					return false
+				}
 			}
 		} else {
 			r.drawText(img, sep, cx, cy, muted)
@@ -1027,11 +1038,11 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 		}
 		r.drawText(img, plabel, cx, cy, muted)
 		r.drawText(img, pval, cx+(len(plabel)+1)*7, cy, pcolor)
-		cx += (len(plabel) + 1 + runeLen(pval)) * 7
+		cx += w
 		return true
 	}
-	if cart != "" && !part("Cartridge:", cart, cartColor) {
-		return
+	if cart != "" {
+		part("Cartridge:", cart, cartColor)
 	}
 	if stash != "" {
 		part("Stash:", stash+" free", r.Accent)
