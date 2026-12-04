@@ -108,6 +108,7 @@
 //	cloneNewName / cloneNewCode   the last clone's cartname
 //	cloneDlg        string   "erase" → the erase dialog over the maps (the discard
 //	                         dialogs come as the choice fields)
+//	cloneConfirm    string   the number the erase dialog asks for ("142"; a wheel per digit)
 //	cloneWheels / cloneWheel / cloneConfirmLen   the erase dialog's digits, the
 //	                         one the cursor is on, how many
 //	cloneMsg / cloneMsgErr   the last clone action's outcome ("Wrong number")

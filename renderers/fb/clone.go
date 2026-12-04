@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"strconv"
 	"strings"
 
 	"containerist"
@@ -258,9 +257,12 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 		}
 		v.tgt = brick{faces: cloneGrey, label: or(tgtCode, "?"), fill: r.Accent, frac: frac}
 		v.tgtIn, v.tgtDim = true, false
-	case (phase == "checking" || phase == "done" || phase == "unverified") && (!v.tgtIn || newCode == "" || tgtCode == newCode):
+	case phase == "checking": // the card in the reader, named from the reseed on
 		v.tgt = brick{faces: yellow, label: or(newCode, or(tgtCode, "?"))}
-		v.tgtDim = !v.tgtIn && phase != "checking"
+		v.tgtIn, v.tgtDim = true, false
+	case (phase == "done" || phase == "unverified") && (!v.tgtIn || newCode == "" || tgtCode == newCode):
+		v.tgt = brick{faces: yellow, label: or(newCode, or(tgtCode, "?"))}
+		v.tgtDim = !v.tgtIn
 	case v.tgtIn:
 		v.tgt = brick{faces: cloneGrey, label: or(tgtCode, "?")}
 		v.tgtDim = false
@@ -370,23 +372,6 @@ func cloneTargetWords(b containerist.Block) string {
 	return card
 }
 
-// cloneConfirm is the number the erase dialog asks for, as rook's
-// ConfirmFor makes it: the target's game files (RetroPie), 0 (blank) or its
-// size in GB, rounded (other), zero-padded to n digits.
-func cloneConfirm(b containerist.Block, n int) string {
-	v := 0
-	switch readStringField(b.Fields, "cloneTgtKind") {
-	case "retropie":
-		v = readIntField(b.Fields, "cloneTgtFiles")
-	case "other":
-		if s, ok := strings.CutSuffix(readStringField(b.Fields, "cloneTgtSize"), " GB"); ok {
-			gb, _ := strconv.ParseFloat(s, 64)
-			v = int(gb + 0.5)
-		}
-	}
-	return fmt.Sprintf("%0*d", n, v)
-}
-
 // wrapClipped wraps the paragraphs to cols and keeps at most max lines; a
 // paragraph that runs past the last line ends it in "...".
 func wrapClipped(paras []cloneLine, cols, max int) []cloneLine {
@@ -459,7 +444,7 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 
 // drawEraseDialog is the erase confirm over the maps, framed like K's
 // mockup: ERASE in red, the target's name and what is on it, then "Type
-// NNN:" and a wheel per digit, the one the cursor is on in accent with a
+// <cloneConfirm>:" (the producer's number, verbatim) and a wheel per digit, the one the cursor is on in accent with a
 // triangle above it. cloneMsg ("Wrong number") takes the key hint's line.
 func (r *Renderer) drawEraseDialog(img *image.RGBA, b containerist.Block, px, panelTop int, muted color.Color) {
 	fill := func(x0, y0, x1, y1 int, c color.Color) {
@@ -487,9 +472,9 @@ func (r *Renderer) drawEraseDialog(img *image.RGBA, b containerist.Block, px, pa
 	r.drawText(img, clipMiddle(subject, cols), tx, panelTop+214, r.Foreground)
 	r.drawText(img, clipText(cloneTargetWords(b), cols), tx, panelTop+228, muted)
 
-	wheels := readStringField(b.Fields, "cloneWheels")
-	n := max(readIntField(b.Fields, "cloneConfirmLen"), len(wheels), 3)
-	typ := "Type " + cloneConfirm(b, n) + ":"
+	wheels, confirm := readStringField(b.Fields, "cloneWheels"), readStringField(b.Fields, "cloneConfirm")
+	n := len(confirm) // a wheel per digit of the number asked for
+	typ := "Type " + confirm + ":"
 	r.drawText(img, typ, tx, panelTop+250, r.Foreground)
 	cur := readIntField(b.Fields, "cloneWheel")
 	for j := 0; j < n; j++ {

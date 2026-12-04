@@ -98,7 +98,7 @@ osItems:
 const (
 	cloneSrc    = "cloneSrcCode: \"9VP4\"\ncloneSrcName: \"Zitterndes Ladelevel im Nebel bei Nacht · 9VP4\"\ncloneSrcFiles: 142\n"
 	cloneImg    = cloneSrc + "cloneSrcUsed: \"3.1 GB\"\ncloneImage: \"5.7 GB\"\n"
-	cloneTarget = "cloneTgtCode: \"VFJU\"\ncloneTgtName: \"Verlorenes Signalnetz · VFJU\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\n"
+	cloneTarget = "cloneTgtCode: \"VFJU\"\ncloneTgtName: \"Verlorenes Signalnetz · VFJU\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneConfirm: \"142\"\n"
 )
 
 func cloneCTN(phase, fields string, src, ram, tgt string) string {
@@ -122,7 +122,7 @@ var cloneCases = []struct{ name, ctn string }{
 	{"reader-empty", cloneCTN("idle", cloneImg, srcMap(cloneN), ramMap(cloneN), strings.Repeat(" ", cloneN))},
 	{"erase", cloneCTN("idle", cloneImg+cloneTarget+"cloneDlg: \"erase\"\ncloneWheels: \"140\"\ncloneWheel: 1\ncloneConfirmLen: 3\n", srcMap(cloneN), ramMap(cloneN), tgtMap(-1))},
 	{"writing", cloneCTN("writing", cloneImg+cloneTarget+"clonePct: 61\ncloneLeft: \"2:41\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(94))},
-	{"checking", cloneCTN("checking", cloneImg+cloneTarget+"clonePct: 40\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
+	{"checking", cloneCTN("checking", cloneImg+cloneTarget+"clonePct: 40\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
 	{"done", cloneCTN("done", cloneImg+"cloneTgtCode: \"K2TQ\"\ncloneTgtName: \"Stilles Pixelmoor · K2TQ\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
 	{"unverified", cloneCTN("unverified", cloneImg+"cloneTgtCode: \"K2TQ\"\ncloneTgtName: \"Stilles Pixelmoor · K2TQ\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
 	{"error", cloneCTN("error", cloneImg+cloneTarget+"cloneErr: \"the card stopped answering\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(70))},
@@ -238,19 +238,24 @@ func TestCloneViewWords(t *testing.T) {
 	}
 }
 
-// The erase dialog asks for the target's number: its game files, 000 for a
-// blank card, its size in GB for any other.
-func TestCloneConfirmNumber(t *testing.T) {
-	for _, c := range []struct{ fields, want string }{
-		{cloneTarget, "142"},
-		{"cloneTgtKind: \"retropie\"\ncloneTgtFiles: 7\n", "007"},
-		{"cloneTgtKind: \"blank\"\ncloneTgtSize: \"31.9 GB\"\n", "000"},
-		{"cloneTgtKind: \"other\"\ncloneTgtSize: \"31.9 GB\"\n", "032"},
-	} {
-		b := containerist.ParseCTN(cloneHead + c.fields + "---\n")[0]
-		if got := cloneConfirm(b, 3); got != c.want {
-			t.Errorf("%q: %s, want %s", c.fields, got, c.want)
-		}
+// While checking, the card in the reader is the copy: yellow, with the new
+// code (the producer names it from the reseed on), though the target's
+// fields still carry the old one.
+func TestCloneCheckingShowsTheNewCode(t *testing.T) {
+	v := New().cloneViewOf(containerist.ParseCTN(cloneCases[6].ctn)[0], color.RGBA{0x88, 0x88, 0x88, 0xff})
+	if v.tgt.ghost || v.tgt.label != "K2TQ" || v.tgt.faces.front != New().Accent || !v.tgtIn {
+		t.Fatalf("checking target = %+v, in %v", v.tgt, v.tgtIn)
+	}
+}
+
+// The erase dialog draws the producer's number and a wheel per digit:
+// a 4-digit number draws one wheel more than a 3-digit one.
+func TestCloneEraseUsesTheProducersNumber(t *testing.T) {
+	three := renderClone(t, cloneCases[4].ctn)
+	four := renderClone(t, strings.Replace(cloneCases[4].ctn, `cloneConfirm: "142"`, `cloneConfirm: "1420"`, 1))
+	mutedPixels := func(img *image.RGBA) int { return countIn(img, color.RGBA{0x88, 0x88, 0x88, 0xff}, 300, 250, 474, 272) }
+	if mutedPixels(four) <= mutedPixels(three) {
+		t.Fatal("a fourth wheel is not drawn")
 	}
 }
 
