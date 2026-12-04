@@ -55,7 +55,7 @@ type Renderer struct {
 	Accent        color.Color
 	OnAccent      color.Color // text drawn on top of Accent (e.g. the title bar)
 	Secondary     color.Color // secondary accent for list/nav items
-	Title         string
+	Title         string      // the top line; "" (the default) draws none: the framework names no instance
 }
 
 // New returns a renderer with sensible defaults for a small TFT-shaped
@@ -69,7 +69,6 @@ func New() *Renderer {
 		Accent:     color.RGBA{0x2a, 0xa1, 0x98, 0xff},
 		OnAccent:   color.RGBA{0xff, 0xff, 0xff, 0xff},
 		Secondary:  color.RGBA{0xc7, 0x7d, 0xff, 0xff},
-		Title:      "CARTER",
 	}
 }
 
