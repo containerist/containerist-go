@@ -24,7 +24,7 @@ func cartNameLines(full, code string, cols, maxLines int) []string {
 	if maxLines <= 0 || cols < 8 {
 		return nil
 	}
-	s := full
+	s, code := ascii(full), ascii(code) // measure what is drawn
 	tail := ""
 	if code != "" && strings.HasSuffix(s, " · "+code) {
 		s, tail = strings.TrimSuffix(s, " · "+code), " · "+code

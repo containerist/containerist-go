@@ -1258,6 +1258,7 @@ var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
 // clipText shortens s to at most n characters (runes: the 7x13 font draws one
 // cell per rune), marking the cut with "...". It never cuts inside a rune.
 func clipText(s string, n int) string {
+	s = ascii(s) // measure what is drawn
 	rs := []rune(s)
 	if len(rs) <= n || n < 4 {
 		return s
@@ -1743,6 +1744,7 @@ func (r *Renderer) drawQR(img *image.RGBA, payload string, x, y, size int) {
 // cut, the rest keeps the end ("Destruction Derby ...sc 2).chd"), so names
 // that differ only at the end stay apart. Never cuts inside a rune.
 func clipMiddle(s string, n int) string {
+	s = ascii(s) // measure what is drawn
 	rs := []rune(s)
 	if len(rs) <= n || n < 4 {
 		return s

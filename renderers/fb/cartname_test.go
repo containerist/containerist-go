@@ -2,6 +2,7 @@ package fb
 
 import (
 	"image"
+	"image/color"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -161,5 +162,65 @@ func TestEjectPanelNamesTheCartridge(t *testing.T) {
 	b := renderBG(t, base+nameFields+"---\n", 960, 360)
 	if countIn(a, New().Foreground, 240, 60, 940, 110) >= countIn(b, New().Foreground, 240, 60, 940, 110) {
 		t.Fatal("released panel does not name the cartridge")
+	}
+}
+
+// rightmost is the largest x drawn in c, -1 for none.
+func rightmost(img *image.RGBA, c color.Color) int {
+	want := color.RGBAModel.Convert(c)
+	max := -1
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if img.RGBAAt(x, y) == want && x > max {
+				max = x
+			}
+		}
+	}
+	return max
+}
+
+// Measured is drawn: a game name full of umlauts, clipped to n columns,
+// never draws wider than n cells of 7 px.
+func TestClipMeasuresTheDrawnText(t *testing.T) {
+	r := New()
+	game := "Übermäßige Größenwahnhöhlenbrückenbär Müde Öl"
+	for _, clip := range map[string]func(string, int) string{"clipMiddle": clipMiddle, "clipText": clipText} {
+		for n := 8; n <= 40; n++ {
+			img := image.NewRGBA(image.Rect(0, 0, 600, 20))
+			r.drawText(img, clip(game, n), 0, 14, r.Foreground)
+			if x := rightmost(img, r.Foreground); x >= n*7 {
+				t.Fatalf("%d columns: drawn to x=%d, budget %d px", n, x, n*7)
+			}
+		}
+	}
+	for _, ln := range wrapLines("Größe Übermäßig Brückenhöhle Bär über Öl und Glühwürmchen", 12) {
+		img := image.NewRGBA(image.Rect(0, 0, 600, 20))
+		r.drawText(img, ln, 0, 14, r.Foreground)
+		if x := rightmost(img, r.Foreground); x >= 12*7 {
+			t.Fatalf("wrapLines %q: drawn to x=%d", ln, x)
+		}
+	}
+}
+
+// The same for the cartridge's name at 480x320: an umlaut name stays in
+// its 21 columns (tx 20 + 147 px).
+func TestCartNameUmlautsFitAt480(t *testing.T) {
+	name := "cartName: \"Übermäßige Glühwürmchenhöhle über Brücken · AB23\"\ncartCode: \"AB23\"\n"
+	without := renderBG(t, nameHome+"---\n", 480, 320)
+	with := renderBG(t, nameHome+name+"---\n", 480, 320)
+	n := 0
+	for y := 0; y < 320; y++ {
+		for x := 0; x < 480; x++ {
+			if without.RGBAAt(x, y) != with.RGBAAt(x, y) {
+				n++
+				if x >= 20+147 {
+					t.Fatalf("name drawn at %d,%d, past its 21 columns", x, y)
+				}
+			}
+		}
+	}
+	if n < 40 {
+		t.Fatalf("name draws %d pixels", n)
 	}
 }

@@ -369,11 +369,18 @@ func (r *Renderer) drawLine(img *image.RGBA, text string, y int, c color.Color) 
 }
 
 // germanASCII: the 7x13 font is ASCII-only, so every text is drawn the way
-// German is written without umlauts (drawText, the one place).
+// German is written without umlauts: ä is two columns, "ae".
 var germanASCII = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
 
+// ascii is the text as drawText draws it, the one definition: drawText
+// applies it, and every helper that counts columns (clipText, clipMiddle,
+// wrapLines, cartNameLines) applies it first, so what is measured is what
+// is drawn. "·" and "–" stay: drawText gives each one 7px cell, as wide as
+// they count.
+func ascii(s string) string { return germanASCII.Replace(s) }
+
 func (r *Renderer) drawText(img *image.RGBA, text string, x, y int, c color.Color) {
-	text = germanASCII.Replace(text)
+	text = ascii(text)
 	d := &font.Drawer{
 		Dst:  img,
 		Src:  &image.Uniform{c},
@@ -448,7 +455,7 @@ func wrapLines(s string, maxCols int) []string {
 		maxCols = 60
 	}
 	var out []string
-	for _, raw := range strings.Split(s, "\n") {
+	for _, raw := range strings.Split(ascii(s), "\n") {
 		line := strings.TrimRight(raw, " \t\r")
 		for len(line) > maxCols {
 			// Find the last space before maxCols.
