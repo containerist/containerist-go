@@ -48,7 +48,12 @@
 //	knownSsid / knownCursor  the saved-network dialog is open for this
 //	                         network; cursor 0 = Connect, 1 = Cancel,
 //	                         2 = Retype password
-//	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
+//	connectMode     string   connect panel (home / os:connect): "hotspot" (default
+//	                         when absent) | "wifi" (hotspot off, on a Wi-Fi) | "none"
+//	connectSsid / connectUrl / connectQr   connect panel: hotspot → the AP's SSID, its
+//	                         URL and the Wi-Fi-join QR; wifi → the joined network's
+//	                         SSID and the .local URL (no QR)
+//	connectUrlAlt   string   wifi: the same address by IP, drawn muted under connectUrl
 //	osName / osSummary                     SYSTEM-root info panel ("os")
 //	nests[]         {name, saved, away, current, currentText}  right panel when "os:nest" is
 //	                         selected; saved → "name *", away → dimmed "not found",
@@ -1701,19 +1706,35 @@ func drawBitmap(img *image.RGBA, rows []string, x, y, scale int, c color.Color) 
 	}
 }
 
-// drawConnectPanel renders the settings/connect view in the right panel:
-// the rook's hotspot SSID to join, the URL to point a browser at, and a
-// Wi-Fi-join QR a phone can scan. Shown when the "OS: RETROPIE" base is
-// the selection.
+// drawConnectPanel renders the connect view in the right panel, by
+// connectMode. "hotspot" (also when the field is absent): the rook's own
+// hotspot SSID to join, the URL to point a browser at, and a Wi-Fi-join QR
+// a phone can scan. "wifi": the hotspot is off and the rook is on a Wi-Fi
+// network, so the network's name and where carter answers on it (no QR: it
+// would need the password). "none": no network at all. Values are clipped
+// in the middle to the panel's width.
 func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+	mode := readStringField(b.Fields, "connectMode")
 	ssid := readStringField(b.Fields, "connectSsid")
 	url := readStringField(b.Fields, "connectUrl")
 	qr := readStringField(b.Fields, "connectQr")
+	cols := (r.Width - 12 - px) / 7 // the panel's width in basicfont's 7px cells
 
-	r.drawTextLarge(img, "HOTSPOT CONNECT", px, panelTop+18, r.Accent)
+	title := "HOTSPOT CONNECT"
+	if mode == "wifi" || mode == "none" {
+		title = "CONNECT"
+	}
+	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
 
 	y := panelTop + 44
+	if mode == "none" {
+		for _, ln := range wrapWords("No network. Join a Wi-Fi under SYSTEM, WI-FI CONNECT.", cols) {
+			r.drawText(img, ln, px, y, r.Foreground)
+			y += 16
+		}
+		return
+	}
 	// label + value pairs.
 	pair := func(label, value string, valueColor color.Color) {
 		r.drawText(img, label, px, y, muted)
@@ -1721,8 +1742,22 @@ func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, p
 		if value == "" {
 			value = "—"
 		}
-		r.drawText(img, value, px, y, valueColor)
+		r.drawText(img, clipMiddle(value, cols), px, y, valueColor)
 		y += 22
+	}
+	if mode == "wifi" {
+		pair("ON WI-FI", ssid, r.Foreground)
+		r.drawText(img, "THEN BROWSE TO", px, y, muted)
+		y += 13
+		if url == "" {
+			url = "—"
+		}
+		r.drawText(img, clipMiddle(url, cols), px, y, r.Accent)
+		if alt := readStringField(b.Fields, "connectUrlAlt"); alt != "" {
+			y += 14
+			r.drawText(img, clipMiddle("or "+alt, cols), px, y, muted)
+		}
+		return
 	}
 	pair("JOIN WI-FI", ssid, r.Foreground)
 	pair("THEN BROWSE TO", url, r.Accent)
@@ -1734,6 +1769,28 @@ func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, p
 		r.drawQR(img, qr, qx, y+2, size)
 		r.drawText(img, "scan to join Wi-Fi", px, y+size+18, muted)
 	}
+}
+
+// wrapWords breaks s at spaces into lines of at most n runes (a longer
+// word gets its own line).
+func wrapWords(s string, n int) []string {
+	var out []string
+	cur := ""
+	for _, w := range strings.Fields(s) {
+		switch {
+		case cur == "":
+			cur = w
+		case len([]rune(cur))+1+len([]rune(w)) <= n:
+			cur += " " + w
+		default:
+			out = append(out, cur)
+			cur = w
+		}
+	}
+	if cur != "" {
+		out = append(out, cur)
+	}
+	return out
 }
 
 // hline is a package-level helper mirroring the closure in
