@@ -170,7 +170,7 @@ func TestClonePanelGoldens(t *testing.T) {
 	for _, sz := range []struct {
 		prefix string
 		w, h   int
-	}{{"", 480, 320}, {"512-", 512, 300}, {"960-", 960, 360}, {"800-", 800, 480}} {
+	}{{"", 480, 320}, {"512-", 512, 300}, {"960-", 960, 360}, {"800-", 800, 480}, {"1024-", 1024, 600}} {
 		for _, c := range cloneCases {
 			cloneGolden(t, sz.prefix+c.name, renderCloneAt(t, c.ctn, sz.w, sz.h), dir, save)
 		}
