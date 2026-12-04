@@ -90,6 +90,28 @@
 //	osDetail        string   SYSTEM landing ("os"), when swappable: size + partitions
 //	ejectMsg / ejectMsgErr     os:eject: the last eject's outcome; err → red
 //	                         (the choice fields also carry the os:eject confirm)
+//	clonePhase      string   os:clone (clone.go): "idle" | "reading" | "writing" | "growing" |
+//	                         "ids" | "naming" | "checking" | "done" | "unverified" | "error" | "stuck"
+//	clonePct / cloneLeft     int 0..100 of the phase / time left "m:ss" (absent = unknown)
+//	cloneErr        string   the last job's error (red; with an image held: "Write failed: ...")
+//	cloneSrcMap / cloneRamMap / cloneTgtMap   the three block maps: 154 chars
+//	                         (11 x 14 cells) of " " unknown, "." empty, "d" data,
+//	                         "r" read, "w" written, "*" the current cell
+//	cloneSrcIn      flag     the source is in the reader (solid brick, IN marks)
+//	cloneSrcCode / cloneSrcName / cloneSrcFiles / cloneSrcUsed   the source:
+//	                         code, cartname, game files, used size label (only when known)
+//	cloneImage      string   the image's size in RAM ("5.7 GB"); absent = no image
+//	cloneTgtCode / cloneTgtName / cloneTgtKind / cloneTgtFiles / cloneTgtSize   the
+//	                         card in the reader as a target; kind "retropie" | "blank" |
+//	                         "other" (present = a target is in)
+//	cloneRefusal    string   why that target cannot be written (red)
+//	cloneNewName / cloneNewCode   the last clone's cartname
+//	cloneDlg        string   "erase" → the erase dialog over the maps (the discard
+//	                         dialogs come as the choice fields)
+//	cloneWheels / cloneWheel / cloneConfirmLen   the erase dialog's digits, the
+//	                         one the cursor is on, how many
+//	cloneMsg / cloneMsgErr   the last clone action's outcome ("Wrong number")
+//	cloneNeedsRAM   flag     Cartridge mode: the description and "Clone needs RAM mode"
 //	nest            flag     three-column view: one tower | cartridge games |
 //	                         nest games (needs a canvas ≥ 640 wide)
 //	nestOffline / nestLoading  flags  the nest side is unknown: the nest list
@@ -438,6 +460,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	case selected == "home", selected == "os:connect":
 		r.drawConnectPanel(img, b, px, panelTop, muted, line)
 	case selected == "os:clone":
+		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 { // a discard dialog
+			hintRow = true
+			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			break
+		}
 		r.drawClonePanel(img, b, px, panelTop, muted, line)
 	case selected == "os:extras":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
@@ -1541,19 +1568,6 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 			y += 18
 		}
 	}
-}
-
-// drawClonePanel renders the "Clone cartridge" view: the X-Copy-style
-// clone action. Informational for now — there's no clone flow wired yet.
-func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
-	r.drawTextLarge(img, "CLONE CARTRIDGE", px, panelTop+18, r.Accent)
-	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
-	y := panelTop + 46
-	r.drawText(img, "Clone this cartridge onto", px, y, r.Foreground)
-	y += 18
-	r.drawText(img, "a blank RooK cartridge.", px, y, r.Foreground)
-	y += 28
-	r.drawText(img, "(not available yet)", px, y, muted)
 }
 
 // drawPowerPanel renders the "Power off" view: → asks to shut the RooK

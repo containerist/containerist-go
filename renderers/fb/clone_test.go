@@ -1,0 +1,296 @@
+package fb
+
+import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"containerist"
+)
+
+// The os:clone floor's states, as carter's writeClone emits them (maps are
+// 154 chars of rook's cells). The maps follow K's mockup v3: data with
+// gaps, the source read up to a cell, the target's old content.
+const cloneN = cloneMapCols * cloneMapRows
+
+func cloneEmptyCell(k int) bool { return k%23 > 16 || k > cloneN*8/10 }
+
+// srcMap: read up to pos (the current cell '*'), data / empty after.
+func srcMap(pos int) string {
+	var b strings.Builder
+	for k := 0; k < cloneN; k++ {
+		switch {
+		case k == pos:
+			b.WriteByte('*')
+		case cloneEmptyCell(k):
+			b.WriteByte('.')
+		case k < pos:
+			b.WriteByte('r')
+		default:
+			b.WriteByte('d')
+		}
+	}
+	return b.String()
+}
+
+// ramMap: the first n cells read, then the current one, then unknown.
+func ramMap(n int) string {
+	if n >= cloneN {
+		return strings.Repeat("r", cloneN)
+	}
+	return strings.Repeat("r", n) + "*" + strings.Repeat(" ", cloneN-n-1)
+}
+
+// tgtMap: written up to pos, the target's old content after.
+func tgtMap(pos int) string {
+	var b strings.Builder
+	for k := 0; k < cloneN; k++ {
+		switch {
+		case k == pos:
+			b.WriteByte('*')
+		case k < pos && cloneEmptyCell(k):
+			b.WriteByte('.')
+		case k < pos:
+			b.WriteByte('w')
+		case k%17 < 9 && k < cloneN*9/10:
+			b.WriteByte('d')
+		default:
+			b.WriteByte('.')
+		}
+	}
+	return b.String()
+}
+
+const cloneHead = `CTN: screen-systems
+selected: "os:clone"
+name: "games"
+focus: "left"
+panelIndex: 0
+split: 1
+hotspotActive: 1
+hotspotSsid: "RooK-1A2B"
+cartName: "Zitterndes Ladelevel im Nebel bei Nacht · 9VP4"
+cartCode: "9VP4"
+cartState: "mounted"
+osItems:
+  - id: "os:connect"
+    label: "Hotspot connect"
+  - id: "os:wifi"
+    label: "Wi-Fi connect"
+  - id: "os:nest"
+    label: "Nest connect"
+  - id: "os:eject"
+    label: "Eject cartridge"
+  - id: "os:clone"
+    label: "Clone cartridge"
+  - id: "os:extras"
+    label: "Extras..."
+  - id: "os:poweroff"
+    label: "Power off"
+`
+
+const (
+	cloneSrc    = "cloneSrcCode: \"9VP4\"\ncloneSrcName: \"Zitterndes Ladelevel im Nebel bei Nacht · 9VP4\"\ncloneSrcFiles: 142\n"
+	cloneImg    = cloneSrc + "cloneSrcUsed: \"3.1 GB\"\ncloneImage: \"5.7 GB\"\n"
+	cloneTarget = "cloneTgtCode: \"VFJU\"\ncloneTgtName: \"Verlorenes Signalnetz · VFJU\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\n"
+)
+
+func cloneCTN(phase, fields string, src, ram, tgt string) string {
+	maps := ""
+	if src != "" {
+		maps += "cloneSrcMap: \"" + src + "\"\n"
+	}
+	if ram != "" {
+		maps += "cloneRamMap: \"" + ram + "\"\n"
+	}
+	if tgt != "" {
+		maps += "cloneTgtMap: \"" + tgt + "\"\n"
+	}
+	return cloneHead + "clonePhase: \"" + phase + "\"\n" + fields + maps + "---\n"
+}
+
+var cloneCases = []struct{ name, ctn string }{
+	{"idle", cloneCTN("idle", cloneSrc+"cloneSrcIn: 1\n", "", "", "")},
+	{"reading", cloneCTN("reading", cloneSrc+"cloneSrcIn: 1\nclonePct: 30\ncloneLeft: \"7:12\"\n", srcMap(46), ramMap(46), "")},
+	{"ready-src-in", cloneCTN("idle", cloneImg+"cloneSrcIn: 1\n", srcMap(cloneN), ramMap(cloneN), strings.Repeat(" ", cloneN))},
+	{"reader-empty", cloneCTN("idle", cloneImg, srcMap(cloneN), ramMap(cloneN), strings.Repeat(" ", cloneN))},
+	{"erase", cloneCTN("idle", cloneImg+cloneTarget+"cloneDlg: \"erase\"\ncloneWheels: \"140\"\ncloneWheel: 1\ncloneConfirmLen: 3\n", srcMap(cloneN), ramMap(cloneN), tgtMap(-1))},
+	{"writing", cloneCTN("writing", cloneImg+cloneTarget+"clonePct: 61\ncloneLeft: \"2:41\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(94))},
+	{"checking", cloneCTN("checking", cloneImg+cloneTarget+"clonePct: 40\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
+	{"done", cloneCTN("done", cloneImg+"cloneTgtCode: \"K2TQ\"\ncloneTgtName: \"Stilles Pixelmoor · K2TQ\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
+	{"unverified", cloneCTN("unverified", cloneImg+"cloneTgtCode: \"K2TQ\"\ncloneTgtName: \"Stilles Pixelmoor · K2TQ\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
+	{"error", cloneCTN("error", cloneImg+cloneTarget+"cloneErr: \"the card stopped answering\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(70))},
+	{"needs-ram", cloneHead + "cloneNeedsRAM: 1\n---\n"},
+}
+
+// renderClone draws a case as the device does: 480x320, the live screen's
+// palette, the screen block at RenderPlace's top (28).
+func renderClone(t *testing.T, ctn string) *image.RGBA {
+	t.Helper()
+	r := New()
+	r.Width, r.Height = 480, 320
+	r.Background = color.RGBA{0x0c, 0x0c, 0x0e, 0xff}
+	r.Foreground = color.RGBA{0xf3, 0xf0, 0xe7, 0xff}
+	r.Accent = color.RGBA{0xff, 0xe0, 0x00, 0xff}
+	r.OnAccent = color.RGBA{0x18, 0x15, 0x00, 0xff}
+	r.Secondary = color.RGBA{0xc7, 0x7d, 0xff, 0xff}
+	img := image.NewRGBA(image.Rect(0, 0, 480, 320))
+	draw.Draw(img, img.Bounds(), &image.Uniform{r.Background}, image.Point{}, draw.Src)
+	r.drawScreenSystems(img, containerist.ParseCTN(ctn)[0], 28)
+	return img
+}
+
+// One PNG golden per state (testdata/clone/<state>.png; -update rewrites
+// them). CLONE_PNG_DIR=<dir> also writes each, and the classic screen at
+// the same size, there for review.
+func TestClonePanelGoldens(t *testing.T) {
+	dir := os.Getenv("CLONE_PNG_DIR")
+	save := func(path string, img image.Image) {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range cloneCases {
+		got := renderClone(t, c.ctn)
+		path := filepath.Join("testdata", "clone", c.name+".png")
+		if *update {
+			os.MkdirAll(filepath.Dir(path), 0o755)
+			save(path, got)
+		}
+		if dir != "" {
+			save(filepath.Join(dir, "clone-"+c.name+".png"), got)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatalf("%s: no golden yet: run go test -run ClonePanelGoldens -update (%v)", c.name, err)
+		}
+		want, err := png.Decode(f)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := image.NewRGBA(want.Bounds())
+		draw.Draw(w, w.Bounds(), want, image.Point{}, draw.Src)
+		if !bytes.Equal(w.Pix, got.Pix) {
+			t.Errorf("%s: the clone panel changed", c.name)
+		}
+	}
+	if dir != "" {
+		save(filepath.Join(dir, "classic-480.png"), renderClone(t, classicCTN))
+	}
+}
+
+// Every state draws differently.
+func TestCloneStatesDiffer(t *testing.T) {
+	seen := map[string]string{}
+	for _, c := range cloneCases {
+		h := pixHash(renderClone(t, c.ctn))
+		if prev, ok := seen[h]; ok {
+			t.Errorf("%s draws the same as %s", c.name, prev)
+		}
+		seen[h] = c.name
+	}
+}
+
+// The status words per state (K's words), and the keys.
+func TestCloneViewWords(t *testing.T) {
+	r := New()
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	words := func(ctn string) (string, string) {
+		v := r.cloneViewOf(containerist.ParseCTN(ctn)[0], muted)
+		var s []string
+		for _, l := range v.lines {
+			s = append(s, l.text)
+		}
+		return strings.Join(s, " | "), v.hint
+	}
+	for _, c := range []struct{ name, ctn, text, hint string }{
+		{"idle", cloneCases[0].ctn, "Read this cartridge: Zitterndes Ladelevel im Nebel bei Nacht · 9VP4, 142 game files", "OK read"},
+		{"idle used", cloneCTN("idle", cloneSrc+"cloneSrcIn: 1\ncloneSrcUsed: \"3.1 GB\"\n", "", "", ""), "Read this cartridge: Zitterndes Ladelevel im Nebel bei Nacht · 9VP4, 142 game files, 3.1 GB used", "OK read"},
+		{"reading", cloneCases[1].ctn, "Reading 30% | 7:12 left", "B cancel"},
+		{"ready", cloneCases[2].ctn, "Image ready: 9VP4, 5.7 GB. | Eject it, insert the one to write.", "X discard image"},
+		{"reader empty", cloneCases[3].ctn, "Image ready: 9VP4, 5.7 GB. | Reader empty. Insert the one to write.", "X discard image"},
+		{"target in", cloneCTN("idle", cloneImg+cloneTarget, "", "", ""), "Image ready: 9VP4, 5.7 GB. | Write it onto Verlorenes Signalnetz · VFJU", "OK write  X discard image"},
+		{"refused", cloneCTN("idle", cloneImg+cloneTarget+"cloneRefusal: \"Too small\"\n", "", "", ""), "Image ready: 9VP4, 5.7 GB. | Too small", "X discard image"},
+		{"writing", cloneCases[5].ctn, "Writing 61% | 2:41 left | then: grow, new IDs, name", ""},
+		{"naming", cloneCTN("naming", cloneImg+cloneTarget, "", "", ""), "New name", ""},
+		{"checking", cloneCases[6].ctn, "Checking 40%", "B abort"},
+		{"done", cloneCases[7].ctn, "Cloned: | Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
+		{"unverified", cloneCases[8].ctn, "Cloned, not verified: | Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
+		{"write error", cloneCases[9].ctn, "Write failed: the card stopped answering. This card needs to be written again.", "X discard image"},
+		{"read error", cloneCTN("error", cloneSrc+"cloneSrcIn: 1\ncloneErr: \"Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)\"\n", "", "", ""), "Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)", ""},
+		{"msg", cloneCTN("idle", cloneSrc+"cloneSrcIn: 1\ncloneMsg: \"A clone is running\"\ncloneMsgErr: 1\n", "", "", ""), "Read this cartridge: Zitterndes Ladelevel im Nebel bei Nacht · 9VP4, 142 game files | A clone is running", "OK read"},
+	} {
+		text, hint := words(c.ctn)
+		if text != c.text || hint != c.hint {
+			t.Errorf("%s: got %q / %q, want %q / %q", c.name, text, hint, c.text, c.hint)
+		}
+	}
+}
+
+// The erase dialog asks for the target's number: its game files, 000 for a
+// blank card, its size in GB for any other.
+func TestCloneConfirmNumber(t *testing.T) {
+	for _, c := range []struct{ fields, want string }{
+		{cloneTarget, "142"},
+		{"cloneTgtKind: \"retropie\"\ncloneTgtFiles: 7\n", "007"},
+		{"cloneTgtKind: \"blank\"\ncloneTgtSize: \"31.9 GB\"\n", "000"},
+		{"cloneTgtKind: \"other\"\ncloneTgtSize: \"31.9 GB\"\n", "032"},
+	} {
+		b := containerist.ParseCTN(cloneHead + c.fields + "---\n")[0]
+		if got := cloneConfirm(b, 3); got != c.want {
+			t.Errorf("%q: %s, want %s", c.fields, got, c.want)
+		}
+	}
+}
+
+// A discard dialog on os:clone is the choice panel, drawn instead of the
+// columns.
+func TestCloneDiscardIsChoicePanel(t *testing.T) {
+	dlg := strings.Replace(cloneCases[3].ctn, "---\n", `cloneDlg: "discard-image"
+choiceTitle: "DISCARD IMAGE"
+choiceSubject: "Discard image: Zitterndes Ladelevel · 9VP4, 5.7 GB?"
+choiceText: "The source cartridge keeps its game files."
+choiceCursor: 0
+choiceButtons:
+  - label: "Discard"
+  - label: "Cancel"
+---
+`, 1)
+	plain := renderClone(t, cloneCases[3].ctn)
+	img := renderClone(t, dlg)
+	if pixHash(img) == pixHash(plain) {
+		t.Fatal("the discard dialog is not drawn")
+	}
+	// the columns are gone: no teal RAM brick
+	if n := countIn(img, cloneTeal, 244, 60, 480, 240); n != 0 {
+		t.Fatalf("columns drawn under the choice dialog: %d teal pixels", n)
+	}
+}
+
+// Every status line stays inside the panel, even with long names.
+func TestCloneLinesFitThePanel(t *testing.T) {
+	long := strings.Repeat("Sehr lange Namen ", 8) + "· ABCD"
+	lines := wrapClipped([]cloneLine{{"Read this cartridge: " + long + ", 142 game files", nil}, {"A clone is running", nil}}, 32, 3)
+	if len(lines) != 3 {
+		t.Fatalf("%d lines, want 3", len(lines))
+	}
+	for _, l := range lines {
+		if runeLen(l.text) > 32 {
+			t.Errorf("%q is wider than the panel", l.text)
+		}
+	}
+	if !strings.HasSuffix(lines[2].text, "...") {
+		t.Errorf("the cut is not marked: %q", lines[2].text)
+	}
+}
