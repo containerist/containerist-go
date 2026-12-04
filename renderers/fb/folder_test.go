@@ -6,6 +6,8 @@ import (
 	"image"
 	"strings"
 	"testing"
+
+	"containerist"
 )
 
 // folderCTN is a game floor whose list has one game row (first) and one
@@ -117,4 +119,24 @@ func stripHash(img *image.RGBA, x0, y0, x1, y1 int) string {
 	}
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// A floor whose cartridge holds only saves (folders, no games) is not
+// missing: it keeps an empty cartridge mark but is drawn like a present
+// floor, not greyed out.
+func TestSavesOnlyFloorIsNotMissing(t *testing.T) {
+	saves := strings.Replace(missingCTN, "  - system: \"c64\"\n", "  - system: \"c64\"\n    saves: 1\n", 1)
+	if saves == missingCTN {
+		t.Fatal("fixture did not change")
+	}
+	got, missing := linkedFloors(containerist.ParseCTN(saves)[0]), linkedFloors(containerist.ParseCTN(missingCTN)[0])
+	if got[0].Missing || !missing[0].Missing {
+		t.Fatalf("saves-only floor missing = %v (control %v)", got[0].Missing, missing[0].Missing)
+	}
+	if got[0].Marks[0] {
+		t.Fatal("saves-only floor has a filled cartridge mark")
+	}
+	if pixHash(render(t, saves, 800, 480)) == pixHash(render(t, missingCTN, 800, 480)) {
+		t.Fatal("saves-only floor draws like a missing one")
+	}
 }

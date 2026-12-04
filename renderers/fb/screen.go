@@ -85,10 +85,11 @@
 //	                         depotName, lowercased, in place of nest) and the
 //	                         floors drop their nest mark
 //	nestIndex       int      selected item within the nest list
-//	linked[]        {system, cart, nest}  the floor list; each floor carries two
+//	linked[]        {system, cart, saves, nest}  the floor list; each floor carries two
 //	                         marks (cartridge, nest): filled = that side has the
-//	                         system, outlined = it lacks it. A floor neither side
-//	                         has is greyed out.
+//	                         system's games, outlined = it lacks them. saves = the
+//	                         cartridge holds only save folders (outlined mark, not
+//	                         greyed). A floor neither side has is greyed out.
 //	games[].both / nestGames[]{name, both}  "on both sides" mark
 //	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
@@ -558,11 +559,12 @@ func linkedFloors(b containerist.Block) []towerFloor {
 	var out []towerFloor
 	for _, s := range linked {
 		name, cart, nst := fieldStr(s, "system"), fieldSet(s, "cart"), fieldSet(s, "nest")
+		saves := fieldSet(s, "saves") // the cartridge holds only saves: an empty mark, but there
 		marks := []bool{cart}
 		if nestKnown {
 			marks = append(marks, nst)
 		}
-		out = append(out, towerFloor{ID: name, Label: name, Missing: !cart && !(nestKnown && nst), Marks: marks})
+		out = append(out, towerFloor{ID: name, Label: name, Missing: !cart && !saves && !(nestKnown && nst), Marks: marks})
 	}
 	return out
 }
