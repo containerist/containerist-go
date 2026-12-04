@@ -108,8 +108,20 @@ func TestCartNameWrapsAt480(t *testing.T) {
 
 // With the ROOK|NEST tab row there is less room: it never touches the tabs.
 func TestCartNameWithTabs(t *testing.T) {
-	without := renderBG(t, tabsCTN, 480, 320)
-	with := renderBG(t, strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\n"+nameFields, 1), 480, 320)
+	split := strings.Replace(tabsCTN, "nest: 1\n", "nest: 1\nsplit: 1\n", 1) // a swappable backend: the tower is taller
+	without := renderBG(t, split, 480, 320)
+	with := renderBG(t, strings.Replace(split, "nest: 1\n", "nest: 1\n"+nameFields, 1), 480, 320)
+	n := 0
+	for y := 0; y < 44; y++ {
+		for x := 0; x < 480; x++ {
+			if without.RGBAAt(x, y) != with.RGBAAt(x, y) {
+				n++
+			}
+		}
+	}
+	if n < 40 {
+		t.Fatalf("name not drawn above the tabs: %d pixels", n)
+	}
 	for y := 44; y < 320; y++ {
 		for x := 0; x < 480; x++ {
 			if without.RGBAAt(x, y) != with.RGBAAt(x, y) {

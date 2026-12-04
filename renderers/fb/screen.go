@@ -384,9 +384,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	focusTabs := tabs && readStringField(b.Fields, "focus") == "tabs"
 	towerTop, towerBot := r.drawTower(img, rows, geom, focusRight || focusTabs, muted, line)
 	fr := tx + 150
-	roof := towerTop - geom.depth/2 - geom.dy // the roof's top, were there no tab row
+	roof := towerTop - geom.depth/2 // the roof's top; the tab row sits above it, the tower shifted down by tabH
 	if tabs {
-		roof -= tabH + 2
+		roof -= tabH + 2 // the tab row's top
 	}
 	r.drawCartName(img, b, tx, 150/7, roof)
 	if tabs {
