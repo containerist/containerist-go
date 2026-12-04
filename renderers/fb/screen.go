@@ -20,8 +20,10 @@
 //	systems[]       {system, filecount}  GAMES group floors
 //	osItems[]       {id, label, disabled}  SYSTEM group sub-items;
 //	                           disabled (nothing to act on) → greyed, no ›
-//	games[]         {name, folder}  right panel when a system is selected;
-//	                           folder (an emulator's save dir) → dimmed
+//	games[]         {name, folder, entries}  right panel when a system is selected;
+//	                           folder (an emulator's save dir) → dimmed, never
+//	                           highlighted, not in the nest view's count;
+//	                           entries (visible files in the folder) → " (N files)"
 //	networks[]      {ssid, saved, away}  right panel when "os:wifi" is
 //	                           selected; saved → "name *", away (saved,
 //	                           not seen by the scan) → dimmed, "not in range"
@@ -505,8 +507,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			index = readIntField(b.Fields, "nestIndex")
 		} else {
 			for _, g := range asSlice(f["games"]) {
-				items = append(items, mstr(g, "name"))
-				note.dimmed = append(note.dimmed, mstr(g, "folder") != "")
+				name, folder := gameRow(g)
+				items = append(items, name)
+				note.dimmed = append(note.dimmed, folder)
 				note.both = append(note.both, mstr(g, "both") != "")
 			}
 		}
@@ -528,10 +531,13 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 	default: // a game system
 		var note listNote
+		var items []string
 		for _, g := range asSlice(f["games"]) {
-			note.dimmed = append(note.dimmed, mstr(g, "folder") != "")
+			name, folder := gameRow(g)
+			items = append(items, name)
+			note.dimmed = append(note.dimmed, folder)
 		}
-		r.drawPanelList(img, strings.ToUpper(selected), strSlice(asSlice(f["games"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	}
 	footerRight := r.Width - 12
 	if hintRow {
@@ -607,8 +613,9 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	nestNote := listNote{clip: true, source: depot, sourceOn: focus == "nest"}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
-		cartItems = append(cartItems, mstr(g, "name"))
-		cartNote.dimmed = append(cartNote.dimmed, mstr(g, "folder") != "")
+		name, folder := gameRow(g)
+		cartItems = append(cartItems, name)
+		cartNote.dimmed = append(cartNote.dimmed, folder)
 		cartNote.both = append(cartNote.both, mstr(g, "both") != "")
 	}
 	for _, g := range asSlice(f["nestGames"]) {
@@ -1089,7 +1096,13 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		r.drawTextLarge(img, note.source, px, panelTop, sc)
 		draw.Draw(img, image.Rect(px, panelTop+6, pr, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
 		r.drawText(img, title, px, panelTop+26, r.Foreground)
-		count := fmt.Sprintf("%d", len(items))
+		n := 0 // games only: a folder is not counted
+		for i := range items {
+			if i >= len(note.dimmed) || !note.dimmed[i] {
+				n++
+			}
+		}
+		count := fmt.Sprintf("%d", n)
 		r.drawText(img, count, pr-len(count)*7, panelTop+26, muted)
 		hline(img, px, pr, panelTop+33, line)
 		top = panelTop + 52
@@ -1145,7 +1158,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if away || sl.index < len(note.dimmed) && note.dimmed[sl.index] {
 			c = muted // a saved network from another place, or a folder: dimmed
 		}
-		if focused && sl.index == sel {
+		if focused && sl.index == sel && !(sl.index < len(note.dimmed) && note.dimmed[sl.index]) {
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
 		}
 		name := items[sl.index]
@@ -1181,6 +1194,21 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		hline(img, px, pr, y+9, line)
 		y += rowH
 	}
+}
+
+// gameRow reads one games[] row: its label and whether it is a folder (an
+// emulator's save dir: dimmed, never highlighted, not counted). A folder
+// with entries says how many; the suffix is this one line.
+func gameRow(g any) (label string, folder bool) {
+	label, folder = fieldStr(g, "name"), fieldSet(g, "folder")
+	switch n, _ := strconv.Atoi(fieldStr(g, "entries")); {
+	case !folder || n <= 0:
+	case n == 1:
+		label += " (1 file)"
+	default:
+		label += fmt.Sprintf(" (%d files)", n)
+	}
+	return label, folder
 }
 
 // listNote is the extras of a panel list. Wi-Fi: an optional status line
