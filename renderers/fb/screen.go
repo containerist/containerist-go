@@ -934,7 +934,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		case kHeader:
 			// group headers: bold, 2 px between letters (bold glyphs at
 			// the normal pitch melt together), so a long cartridge label
-			// ("NO CARTRIDGE") still fits beside the hint. A longer one
+			// ("NO CART") still fits beside the hint. A longer one
 			// (a card's OS name) is clipped short of the hint/chevron.
 			for i, ch := range ascii(clipText(rw.label, (fr-22-lx)/headerPitch)) {
 				r.drawText(img, string(ch), lx+i*headerPitch, y0+21, txt)
