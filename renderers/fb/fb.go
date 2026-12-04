@@ -368,8 +368,9 @@ func (r *Renderer) drawLine(img *image.RGBA, text string, y int, c color.Color) 
 }
 
 // germanASCII: the 7x13 font is ASCII-only, so every text is drawn the way
-// German is written without umlauts: ä is two columns, "ae".
-var germanASCII = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
+// German is written without umlauts: ä is two columns, "ae". An em dash,
+// which basicfont lacks (it would draw a box), is "-".
+var germanASCII = strings.NewReplacer("—", "-", "ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss")
 
 // ascii is the text as drawText draws it, the one definition: drawText
 // applies it, and every helper that counts columns (clipText, clipMiddle,

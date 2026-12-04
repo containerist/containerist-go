@@ -257,3 +257,15 @@ func TestCartNameLabelInline(t *testing.T) {
 		t.Fatalf("lines %q", got)
 	}
 }
+
+// basicfont has no em dash: it would draw its box glyph ("0"-like). It is "-".
+func TestDrawTextEmDash(t *testing.T) {
+	r := New()
+	a := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	b := image.NewRGBA(image.Rect(0, 0, 40, 20))
+	r.drawText(a, "—", 2, 14, color.White)
+	r.drawText(b, "-", 2, 14, color.White)
+	if pixHash(a) != pixHash(b) {
+		t.Fatal("em dash not drawn as -")
+	}
+}
