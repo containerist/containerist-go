@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"strings"
 
 	"containerist"
@@ -14,21 +15,55 @@ import (
 // columns, SOURCE · RAM · TARGET. Each is a cartridge drawn as a floor-less
 // tower block (drawBrick) over its block map (drawCloneMap); under them the
 // job's status lines and the key hint. The geometry is K's mockup v3 at the
-// device's 480x320, measured from the panel's own origin (px, panelTop).
+// device's 480x320 (cloneGeometry at scale 1), measured from the panel's own
+// origin (px, panelTop); a roomier panel scales the bricks and maps, not the
+// text.
 const (
-	cloneColPitch    = 80  // px between the columns' left edges (first at px+4)
-	cloneBrickW      = 40  // a brick's front
-	cloneBrickH      = 50  //
-	cloneDepth       = 12  // its receding side (rise cloneDepth/2)
-	cloneBrickDY     = 60  // panelTop → the bricks' front top
-	cloneMapDY       = 136 // panelTop → the maps' top
-	cloneMapCols     = 11  // a map is 11 x 14 cells (rook.CloneCells = 154)
-	cloneMapRows     = 14  //
-	cloneCellPx      = 5   // a cell, then 1 px of gap
-	cloneTextDY      = 232 // panelTop → the first status line's baseline
-	cloneLinePx      = 14  // px per status line
-	cloneStatusLines = 3   // the status lines a state needs (writing: %, time left, steps)
+	cloneMapCols     = 11 // a map is 11 x 14 cells (rook.CloneCells = 154)
+	cloneMapRows     = 14 //
+	cloneLinePx      = 14 // px per status line
+	cloneStatusLines = 3  // the status lines a state needs (writing: %, time left, steps)
+	cloneMaxScale    = 3  // the bricks and maps grow no further
 )
+
+// cloneGeo is the panel's geometry at one scale.
+type cloneGeo struct {
+	s       float64 // the scale (1 = the mockup)
+	pitch   int     // px between the columns' left edges (first at px+4)
+	bw, bh  int     // a brick's front
+	d       int     // its receding side (rise d/2)
+	by, my  int     // the bricks' front top, the maps' top
+	cell    int     // a map cell, then 1 px of gap
+	textTop int     // the first status line's baseline
+}
+
+// cloneGeometry scales the mockup (bricks at panelTop+60, maps at +136,
+// status at +232) to fill the panel: the largest scale in 1..cloneMaxScale
+// at which the columns fit the width and the maps leave the status lines
+// and the key hint their room.
+func cloneGeometry(w, h, px, panelTop int) cloneGeo {
+	at := func(s float64) cloneGeo {
+		n := func(v float64) int { return int(math.Round(v * s)) }
+		g := cloneGeo{s: s, pitch: n(80), bw: n(40), bh: n(50), d: 2 * n(6), cell: int(5 * s)}
+		g.by = panelTop + 34 + n(26)
+		g.my = g.by + g.bh + 26
+		g.textTop = g.my + cloneMapRows*(g.cell+1) + 12
+		return g
+	}
+	fits := func(g cloneGeo) bool {
+		width := px + 4 + 2*g.pitch + max(g.bw+g.d, cloneMapCols*(g.cell+1)+3)
+		return width <= w-12 && g.textTop+(cloneStatusLines-1)*cloneLinePx <= h-42
+	}
+	g := at(1)
+	for s := 1.25; s <= cloneMaxScale; s += 0.25 {
+		next := at(s)
+		if !fits(next) {
+			break
+		}
+		g = next
+	}
+	return g
+}
 
 var (
 	cloneTeal    = color.RGBA{0x2a, 0xa1, 0x98, 0xff} // RAM: outline, fill, map
@@ -67,12 +102,14 @@ type brick struct {
 	onFill string // ghost: a label drawn on a full fill instead (the image's size)
 }
 
-// drawBrick draws a cartridge at front top-left (x, y): the tower's 2:1
-// arithmetic (side face, receding edges, sheared roof) at cloneDepth, no
-// studs, outlined in line like the tower.
-func (r *Renderer) drawBrick(img *image.RGBA, x, y int, b brick, line color.Color) {
-	w, h, d := cloneBrickW, cloneBrickH, cloneDepth
+// drawBrick draws a cartridge at front top-left (x, y) in g's size: the
+// tower's 2:1 arithmetic (side face, receding edges, sheared roof) at g.d,
+// no studs, outlined in line like the tower. The plate keeps the text's
+// height.
+func (r *Renderer) drawBrick(img *image.RGBA, x, y int, b brick, line color.Color, g cloneGeo) {
+	w, h, d := g.bw, g.bh, g.d
 	fr := x + w
+	pt := y + int(math.Round(7*g.s)) // the plate's top
 	fill := func(x0, y0, x1, y1 int, c color.Color) {
 		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
 	}
@@ -115,9 +152,9 @@ func (r *Renderer) drawBrick(img *image.RGBA, x, y int, b brick, line color.Colo
 			fill(x+2, y+h-1-fh, fr-2, y+h-1, b.fill)
 		}
 		if b.frac >= 1 && b.onFill != "" {
-			label(b.onFill, y+21, r.Background)
+			label(b.onFill, pt+14, r.Background)
 		} else if b.label != "" {
-			label(b.label, y+21, b.edge)
+			label(b.label, pt+14, b.edge)
 		}
 		return
 	}
@@ -133,11 +170,11 @@ func (r *Renderer) drawBrick(img *image.RGBA, x, y int, b brick, line color.Colo
 	for i := 0; i <= d; i++ { // roof: the front's top edge sheared up
 		fill(x+i, y-i/2, fr+i, y-i/2+1, b.faces.roof)
 	}
-	fill(x+3, y+7, fr-3, y+22, clonePlate)
+	fill(x+3, pt, fr-3, pt+15, clonePlate)
 	if b.label != "" {
-		label(b.label, y+19, color.Black)
+		label(b.label, pt+12, color.Black)
 	}
-	fill(x+w/2-1, y+h-17, x+w/2+1, y+h, line) // the slot between the legs
+	fill(x+w/2-1, y+h-int(math.Round(17*g.s)), x+w/2+1, y+h, line) // the slot between the legs
 	// outline, as the tower's
 	fill(x, y, fr, y+1, line)
 	fill(x, y+h-1, fr, y+h, line)
@@ -154,9 +191,10 @@ func (r *Renderer) drawBrick(img *image.RGBA, x, y int, b brick, line color.Colo
 }
 
 // drawCloneMap draws a block map (cloneMapCols x cloneMapRows cells, one
-// char each; missing chars are unknown) at (x, y). read is the colour of a
-// read cell (accent on the source, teal in RAM); dim: the cartridge is out.
-func (r *Renderer) drawCloneMap(img *image.RGBA, x, y int, cells string, read color.Color, dim bool) {
+// char each, cell px square; missing chars are unknown) at (x, y). read is
+// the colour of a read cell (accent on the source, teal in RAM); dim: the
+// cartridge is out.
+func (r *Renderer) drawCloneMap(img *image.RGBA, x, y, cell int, cells string, read color.Color, dim bool) {
 	for k := 0; k < cloneMapCols*cloneMapRows; k++ {
 		ch := byte(' ')
 		if k < len(cells) {
@@ -187,8 +225,8 @@ func (r *Renderer) drawCloneMap(img *image.RGBA, x, y int, cells string, read co
 				c = color.RGBA{0x88, 0x88, 0x88, 0xff}
 			}
 		}
-		cx, cy := x+(k%cloneMapCols)*(cloneCellPx+1), y+(k/cloneMapCols)*(cloneCellPx+1)
-		draw.Draw(img, image.Rect(cx, cy, cx+cloneCellPx, cy+cloneCellPx), &image.Uniform{c}, image.Point{}, draw.Src)
+		cx, cy := x+(k%cloneMapCols)*(cell+1), y+(k/cloneMapCols)*(cell+1)
+		draw.Draw(img, image.Rect(cx, cy, cx+cell, cy+cell), &image.Uniform{c}, image.Point{}, draw.Src)
 	}
 }
 
@@ -430,30 +468,30 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 	}
 
 	v := r.cloneViewOf(b, muted)
-	by, my := panelTop+cloneBrickDY, panelTop+cloneMapDY
+	g := cloneGeometry(r.Width, r.Height, px, panelTop)
 	bricks := []brick{v.src, v.ram, v.tgt}
 	in := []bool{v.srcIn, false, v.tgtIn}
 	for j, name := range []string{"SOURCE", "RAM", "TARGET"} {
-		cx := px + 4 + j*cloneColPitch
-		r.drawBrick(img, cx, by, bricks[j], line)
-		mid := cx + (cloneBrickW+cloneDepth)/2
+		cx := px + 4 + j*g.pitch
+		r.drawBrick(img, cx, g.by, bricks[j], line, g)
+		mid := cx + (g.bw+g.d)/2
 		c := muted
 		if in[j] {
 			c = r.Accent
-			r.drawTri(img, mid-6, by+cloneBrickH+2, -1, r.Accent)
-			r.drawTri(img, mid+6, by+cloneBrickH+2, -1, r.Accent)
+			r.drawTri(img, mid-6, g.by+g.bh+2, -1, r.Accent)
+			r.drawTri(img, mid+6, g.by+g.bh+2, -1, r.Accent)
 		}
-		r.drawText(img, name, mid-len(name)*7/2, by+cloneBrickH+19, c)
+		r.drawText(img, name, mid-len(name)*7/2, g.by+g.bh+19, c)
 	}
 	mx := px + 4 + 3
-	r.drawCloneMap(img, mx, my, readStringField(b.Fields, "cloneSrcMap"), r.Accent, v.srcDim)
-	r.drawCloneMap(img, mx+cloneColPitch, my, readStringField(b.Fields, "cloneRamMap"), cloneTeal, false)
-	r.drawCloneMap(img, mx+2*cloneColPitch, my, readStringField(b.Fields, "cloneTgtMap"), r.Accent, v.tgtDim)
+	r.drawCloneMap(img, mx, g.my, g.cell, readStringField(b.Fields, "cloneSrcMap"), r.Accent, v.srcDim)
+	r.drawCloneMap(img, mx+g.pitch, g.my, g.cell, readStringField(b.Fields, "cloneRamMap"), cloneTeal, false)
+	r.drawCloneMap(img, mx+2*g.pitch, g.my, g.cell, readStringField(b.Fields, "cloneTgtMap"), r.Accent, v.tgtDim)
 
-	textTop := panelTop + cloneTextDY
-	hintY, lines, hintRow := cloneTextLayout(r.Height, panelTop)
+	textTop := g.textTop
+	hintY, lines, hintRow := cloneTextLayout(r.Height, textTop)
 	if v.erase { // the dialog says it all: no status under it on a tall screen
-		r.drawEraseDialog(img, b, px, panelTop, muted)
+		r.drawEraseDialog(img, b, px, textTop-232, muted)
 		return false // the dialog has its own hint
 	}
 	for i, ln := range wrapClipped(v.lines, cols, lines) {
@@ -469,9 +507,9 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 // cloneTextLayout places the key hint and says how many status lines fit
 // above it (each a font line, 12 px, clear of it): the hint just above the
 // footer, or on the footer line (hintRow) when that leaves fewer than
-// cloneStatusLines.
-func cloneTextLayout(h, panelTop int) (hintY, lines int, hintRow bool) {
-	fit := func(hintY int) int { return max((hintY-12-panelTop-cloneTextDY)/cloneLinePx+1, 1) }
+// cloneStatusLines. textTop is the first status line's baseline.
+func cloneTextLayout(h, textTop int) (hintY, lines int, hintRow bool) {
+	fit := func(hintY int) int { return max((hintY-12-textTop)/cloneLinePx+1, 1) }
 	hintY = h - 30
 	if fit(hintY) < cloneStatusLines {
 		hintY, hintRow = h-12, true

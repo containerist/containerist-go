@@ -170,7 +170,7 @@ func TestClonePanelGoldens(t *testing.T) {
 	for _, sz := range []struct {
 		prefix string
 		w, h   int
-	}{{"", 480, 320}, {"512-", 512, 300}, {"960-", 960, 360}} {
+	}{{"", 480, 320}, {"512-", 512, 300}, {"960-", 960, 360}, {"800-", 800, 480}} {
 		for _, c := range cloneCases {
 			cloneGolden(t, sz.prefix+c.name, renderCloneAt(t, c.ctn, sz.w, sz.h), dir, save)
 		}
@@ -331,11 +331,11 @@ func TestCloneLinesFitThePanel(t *testing.T) {
 // fits the lines above it, uncut.
 func TestCloneStatusFitsShortScreen(t *testing.T) {
 	const w, h, panelTop = 512, 300, 28 - 12
-	hintY, lines, hintRow := cloneTextLayout(h, panelTop)
+	hintY, lines, hintRow := cloneTextLayout(h, cloneGeometry(w, h, 244, panelTop).textTop)
 	if !hintRow || hintY != h-12 || lines < cloneStatusLines {
 		t.Fatalf("512x300: hint %d (row %v), %d lines", hintY, hintRow, lines)
 	}
-	if _, l, row := cloneTextLayout(320, panelTop); row || l != cloneStatusLines {
+	if _, l, row := cloneTextLayout(320, cloneGeometry(480, 320, 244, panelTop).textTop); row || l != cloneStatusLines {
 		t.Fatalf("480x320: %d lines (row %v), want %d above the footer", l, row, cloneStatusLines)
 	}
 	cols := (w - 12 - 244) / 7
