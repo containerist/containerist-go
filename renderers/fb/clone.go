@@ -16,17 +16,18 @@ import (
 // job's status lines and the key hint. The geometry is K's mockup v3 at the
 // device's 480x320, measured from the panel's own origin (px, panelTop).
 const (
-	cloneColPitch = 80  // px between the columns' left edges (first at px+4)
-	cloneBrickW   = 40  // a brick's front
-	cloneBrickH   = 50  //
-	cloneDepth    = 12  // its receding side (rise cloneDepth/2)
-	cloneBrickDY  = 60  // panelTop → the bricks' front top
-	cloneMapDY    = 136 // panelTop → the maps' top
-	cloneMapCols  = 11  // a map is 11 x 14 cells (rook.CloneCells = 154)
-	cloneMapRows  = 14  //
-	cloneCellPx   = 5   // a cell, then 1 px of gap
-	cloneTextDY   = 232 // panelTop → the first status line's baseline
-	cloneLinePx   = 14  // px per status line
+	cloneColPitch    = 80  // px between the columns' left edges (first at px+4)
+	cloneBrickW      = 40  // a brick's front
+	cloneBrickH      = 50  //
+	cloneDepth       = 12  // its receding side (rise cloneDepth/2)
+	cloneBrickDY     = 60  // panelTop → the bricks' front top
+	cloneMapDY       = 136 // panelTop → the maps' top
+	cloneMapCols     = 11  // a map is 11 x 14 cells (rook.CloneCells = 154)
+	cloneMapRows     = 14  //
+	cloneCellPx      = 5   // a cell, then 1 px of gap
+	cloneTextDY      = 232 // panelTop → the first status line's baseline
+	cloneLinePx      = 14  // px per status line
+	cloneStatusLines = 3   // the status lines a state needs (writing: %, time left, steps)
 )
 
 var (
@@ -299,12 +300,12 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 			v.hint = "X discard image"
 		}
 	case phase == "done" || phase == "unverified":
+		// one paragraph, so the name follows the label on a short screen
 		if phase == "done" {
-			add("Cloned:", r.Foreground)
+			add("Cloned: "+or(f("cloneNewName"), newCode), r.Foreground)
 		} else {
-			add("Cloned, not verified:", r.Accent)
+			add("Cloned, not verified: "+or(f("cloneNewName"), newCode), r.Accent)
 		}
-		add(or(f("cloneNewName"), newCode), r.Accent)
 		v.hint = "X discard image"
 		if v.tgtIn && tgtCode != newCode {
 			v.hint = "OK write  X discard image"
@@ -392,8 +393,10 @@ func wrapClipped(paras []cloneLine, cols, max int) []cloneLine {
 // drawClonePanel renders the os:clone floor (spec 2026-12-04-clone,
 // decision 10): the three columns, the status lines, the key hint above the
 // footer, and the erase dialog over the maps. Cartridge mode: the old
-// description and "Clone needs RAM mode".
-func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
+// description and "Clone needs RAM mode". On a short canvas (rio's 512x300)
+// the key hint takes the footer line, as a dialog's does, so the status keeps
+// its cloneStatusLines; hintRow reports that.
+func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) (hintRow bool) {
 	right := r.Width - 12
 	cols := (right - px) / 7
 	r.drawTextLarge(img, "CLONE CARTRIDGE", px, panelTop+18, r.Accent)
@@ -405,7 +408,7 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 		r.drawText(img, "a blank RooK cartridge.", px, y, r.Foreground)
 		y += 28
 		r.drawText(img, "Clone needs RAM mode", px, y, muted)
-		return
+		return false
 	}
 
 	v := r.cloneViewOf(b, muted)
@@ -429,17 +432,33 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 	r.drawCloneMap(img, mx+cloneColPitch, my, readStringField(b.Fields, "cloneRamMap"), cloneTeal, false)
 	r.drawCloneMap(img, mx+2*cloneColPitch, my, readStringField(b.Fields, "cloneTgtMap"), r.Accent, v.tgtDim)
 
-	hintY := r.Height - 30 // the key hint, just above the footer
-	maxLines := max((hintY-(panelTop+cloneTextDY))/cloneLinePx, 1)
-	for i, ln := range wrapClipped(v.lines, cols, maxLines) {
-		r.drawText(img, ln.text, px, panelTop+cloneTextDY+i*cloneLinePx, ln.c)
-	}
-	if v.hint != "" {
-		r.drawText(img, clipText(v.hint, cols), px, hintY, muted)
+	textTop := panelTop + cloneTextDY
+	hintY, lines, hintRow := cloneTextLayout(r.Height, panelTop)
+	for i, ln := range wrapClipped(v.lines, cols, lines) {
+		r.drawText(img, ln.text, px, textTop+i*cloneLinePx, ln.c)
 	}
 	if v.erase {
 		r.drawEraseDialog(img, b, px, panelTop, muted)
+		return false // the dialog has its own hint
 	}
+	if v.hint == "" {
+		return false // the footer keeps its line
+	}
+	r.drawText(img, clipText(v.hint, cols), px, hintY, muted)
+	return hintRow
+}
+
+// cloneTextLayout places the key hint and says how many status lines fit
+// above it (each a font line, 12 px, clear of it): the hint just above the
+// footer, or on the footer line (hintRow) when that leaves fewer than
+// cloneStatusLines.
+func cloneTextLayout(h, panelTop int) (hintY, lines int, hintRow bool) {
+	fit := func(hintY int) int { return max((hintY-12-panelTop-cloneTextDY)/cloneLinePx+1, 1) }
+	hintY = h - 30
+	if fit(hintY) < cloneStatusLines {
+		hintY, hintRow = h-12, true
+	}
+	return hintY, fit(hintY), hintRow
 }
 
 // drawEraseDialog is the erase confirm over the maps, framed like K's
@@ -450,6 +469,10 @@ func (r *Renderer) drawEraseDialog(img *image.RGBA, b containerist.Block, px, pa
 	fill := func(x0, y0, x1, y1 int, c color.Color) {
 		draw.Draw(img, image.Rect(x0, y0, x1, y1), &image.Uniform{c}, image.Point{}, draw.Src)
 	}
+	// The box ends at panelTop+276, or 24 px above the canvas's bottom when
+	// that is higher (a short screen): clear of the footer. Every row below
+	// is laid out from that.
+	panelTop = min(panelTop, r.Height-24-276)
 	x0, y0, x1, y1 := px-2, panelTop+180, r.Width-6, panelTop+276
 	fill(x0, y0, x1, y1, r.Background)
 	fill(x0, y0, x1, y0+2, r.Accent)

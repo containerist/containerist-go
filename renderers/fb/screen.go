@@ -466,7 +466,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		r.drawClonePanel(img, b, px, panelTop, muted, line)
+		hintRow = r.drawClonePanel(img, b, px, panelTop, muted, line)
 	case selected == "os:extras":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true

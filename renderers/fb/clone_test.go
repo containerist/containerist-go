@@ -133,21 +133,27 @@ var cloneCases = []struct{ name, ctn string }{
 // palette, the screen block at RenderPlace's top (28).
 func renderClone(t *testing.T, ctn string) *image.RGBA {
 	t.Helper()
+	return renderCloneAt(t, ctn, 480, 320)
+}
+
+// renderCloneAt is renderClone on a w x h canvas (rio: 512x300).
+func renderCloneAt(t *testing.T, ctn string, w, h int) *image.RGBA {
+	t.Helper()
 	r := New()
-	r.Width, r.Height = 480, 320
+	r.Width, r.Height = w, h
 	r.Background = color.RGBA{0x0c, 0x0c, 0x0e, 0xff}
 	r.Foreground = color.RGBA{0xf3, 0xf0, 0xe7, 0xff}
 	r.Accent = color.RGBA{0xff, 0xe0, 0x00, 0xff}
 	r.OnAccent = color.RGBA{0x18, 0x15, 0x00, 0xff}
 	r.Secondary = color.RGBA{0xc7, 0x7d, 0xff, 0xff}
-	img := image.NewRGBA(image.Rect(0, 0, 480, 320))
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	draw.Draw(img, img.Bounds(), &image.Uniform{r.Background}, image.Point{}, draw.Src)
 	r.drawScreenSystems(img, containerist.ParseCTN(ctn)[0], 28)
 	return img
 }
 
-// One PNG golden per state (testdata/clone/<state>.png; -update rewrites
-// them). CLONE_PNG_DIR=<dir> also writes each, and the classic screen at
+// One PNG golden per state at 480x320 (testdata/clone/<state>.png) and at
+// rio's 512x300 (512-<state>.png); -update rewrites them. CLONE_PNG_DIR=<dir> also writes each, and the classic screen at
 // the same size, there for review.
 func TestClonePanelGoldens(t *testing.T) {
 	dir := os.Getenv("CLONE_PNG_DIR")
@@ -160,33 +166,44 @@ func TestClonePanelGoldens(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, c := range cloneCases {
-		got := renderClone(t, c.ctn)
-		path := filepath.Join("testdata", "clone", c.name+".png")
-		if *update {
-			os.MkdirAll(filepath.Dir(path), 0o755)
-			save(path, got)
-		}
-		if dir != "" {
-			save(filepath.Join(dir, "clone-"+c.name+".png"), got)
-		}
-		f, err := os.Open(path)
-		if err != nil {
-			t.Fatalf("%s: no golden yet: run go test -run ClonePanelGoldens -update (%v)", c.name, err)
-		}
-		want, err := png.Decode(f)
-		f.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		w := image.NewRGBA(want.Bounds())
-		draw.Draw(w, w.Bounds(), want, image.Point{}, draw.Src)
-		if !bytes.Equal(w.Pix, got.Pix) {
-			t.Errorf("%s: the clone panel changed", c.name)
+	for _, sz := range []struct {
+		prefix string
+		w, h   int
+	}{{"", 480, 320}, {"512-", 512, 300}} {
+		for _, c := range cloneCases {
+			cloneGolden(t, sz.prefix+c.name, renderCloneAt(t, c.ctn, sz.w, sz.h), dir, save)
 		}
 	}
 	if dir != "" {
 		save(filepath.Join(dir, "classic-480.png"), renderClone(t, classicCTN))
+	}
+}
+
+// cloneGolden compares got with testdata/clone/<name>.png (-update writes
+// it), and writes a copy to dir when set.
+func cloneGolden(t *testing.T, name string, got *image.RGBA, dir string, save func(string, image.Image)) {
+	t.Helper()
+	path := filepath.Join("testdata", "clone", name+".png")
+	if *update {
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		save(path, got)
+	}
+	if dir != "" {
+		save(filepath.Join(dir, "clone-"+name+".png"), got)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("%s: no golden yet: run go test -run ClonePanelGoldens -update (%v)", name, err)
+	}
+	want, err := png.Decode(f)
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := image.NewRGBA(want.Bounds())
+	draw.Draw(w, w.Bounds(), want, image.Point{}, draw.Src)
+	if !bytes.Equal(w.Pix, got.Pix) {
+		t.Errorf("%s: the clone panel changed", name)
 	}
 }
 
@@ -225,8 +242,8 @@ func TestCloneViewWords(t *testing.T) {
 		{"writing", cloneCases[5].ctn, "Writing 61% | 2:41 left | then: grow, new IDs, name", ""},
 		{"naming", cloneCTN("naming", cloneImg+cloneTarget, "", "", ""), "New name", ""},
 		{"checking", cloneCases[6].ctn, "Checking 40%", "B abort"},
-		{"done", cloneCases[7].ctn, "Cloned: | Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
-		{"unverified", cloneCases[8].ctn, "Cloned, not verified: | Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
+		{"done", cloneCases[7].ctn, "Cloned: Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
+		{"unverified", cloneCases[8].ctn, "Cloned, not verified: Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
 		{"write error", cloneCases[9].ctn, "Write failed: the card stopped answering. This card needs to be written again.", "X discard image"},
 		{"read error", cloneCTN("error", cloneSrc+"cloneSrcIn: 1\ncloneErr: \"Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)\"\n", "", "", ""), "Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)", ""},
 		{"msg", cloneCTN("idle", cloneSrc+"cloneSrcIn: 1\ncloneMsg: \"A clone is running\"\ncloneMsgErr: 1\n", "", "", ""), "Read this cartridge: Zitterndes Ladelevel im Nebel bei Nacht · 9VP4, 142 game files | A clone is running", "OK read"},
@@ -297,5 +314,44 @@ func TestCloneLinesFitThePanel(t *testing.T) {
 	}
 	if !strings.HasSuffix(lines[2].text, "...") {
 		t.Errorf("the cut is not marked: %q", lines[2].text)
+	}
+}
+
+// rio's 512x300: the key hint takes the footer line, and every state's full
+// status (the done name, the whole write-failed sentence, the time left)
+// fits the lines above it, uncut.
+func TestCloneStatusFitsShortScreen(t *testing.T) {
+	const w, h, panelTop = 512, 300, 28 - 12
+	hintY, lines, hintRow := cloneTextLayout(h, panelTop)
+	if !hintRow || hintY != h-12 || lines < cloneStatusLines {
+		t.Fatalf("512x300: hint %d (row %v), %d lines", hintY, hintRow, lines)
+	}
+	if _, l, row := cloneTextLayout(320, panelTop); row || l != cloneStatusLines {
+		t.Fatalf("480x320: %d lines (row %v), want %d above the footer", l, row, cloneStatusLines)
+	}
+	cols := (w - 12 - 244) / 7
+	r := New()
+	for _, c := range cloneCases {
+		v := r.cloneViewOf(containerist.ParseCTN(c.ctn)[0], color.RGBA{0x88, 0x88, 0x88, 0xff})
+		n := 0
+		for _, p := range v.lines {
+			n += len(wrapWords(ascii(p.text), cols))
+		}
+		if n > lines {
+			t.Errorf("%s: %d status lines, %d fit at 512x300", c.name, n, lines)
+		}
+	}
+}
+
+// rio's 512x300: the erase dialog's box (its right border, x 504-505)
+// ends 24 px above the bottom, clear of the footer.
+func TestCloneEraseClearsTheFooter(t *testing.T) {
+	img := renderCloneAt(t, cloneCases[4].ctn, 512, 300)
+	accent := color.RGBA{0xff, 0xe0, 0x00, 0xff} // renderCloneAt's palette
+	if n := countIn(img, accent, 504, 300-24, 506, 300); n != 0 {
+		t.Fatalf("the erase box reaches the footer: %d accent pixels", n)
+	}
+	if n := countIn(img, accent, 504, 150, 506, 300-24); n == 0 {
+		t.Fatal("no erase box")
 	}
 }
