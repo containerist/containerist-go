@@ -946,6 +946,47 @@ nests:
 	}
 }
 
+// A nest row's optional currentText replaces the default "connected" tag
+// (the flasher's stash says "active").
+func TestNestFloorCurrentTextReplacesTheTag(t *testing.T) {
+	doc := func(extra string) string {
+		return `CTN: screen-systems
+selected: "os:nest"
+name: "games"
+focus: "right"
+panelIndex: 2
+osItems:
+  - id: "os:nest"
+    label: "Nest connect"
+nests:
+  - name: "Stash"
+    current: 1
+` + extra + `  - name: "Enter address..."
+---
+`
+	}
+	none := renderBG(t, strings.Replace(doc(""), "    current: 1\n", "", 1), 800, 480)
+	width := func(img *image.RGBA) (x0, x1 int) {
+		x0, x1 = 1<<30, -1
+		for x := 244; x < 700; x++ {
+			for y := 40; y < 300; y++ {
+				if img.RGBAAt(x, y) != none.RGBAAt(x, y) {
+					x0, x1 = min(x0, x), max(x1, x)
+				}
+			}
+		}
+		return
+	}
+	d0, d1 := width(renderBG(t, doc(""), 800, 480))
+	a0, a1 := width(renderBG(t, doc("    currentText: \"active\"\n"), 800, 480))
+	if d1 < 0 || a1 < 0 || a0 != d0 {
+		t.Fatalf("tag extents: default %d..%d, active %d..%d", d0, d1, a0, a1)
+	}
+	if want := d1 - 3*7; a1 != want { // "active" is 3 glyphs shorter than "connected"
+		t.Fatalf("active tag ends at x=%d, want %d (default ends %d)", a1, want, d1)
+	}
+}
+
 func TestNestColumnsNameTheirSourceAndKeepStatusAtTheBottom(t *testing.T) {
 	r := New()
 	// Columns at 800 wide: cartridge [218, 495), nest [511, 788).
@@ -1050,6 +1091,32 @@ func TestOfflineMessageNamesTheDepot(t *testing.T) {
 			if nestN == 0 || nestN == stashN {
 				t.Errorf("%s %s: message pixels nest=%d stash=%d: the message does not name the depot", c.name, flag, nestN, stashN)
 			}
+		}
+	}
+}
+
+// TestClipMiddleKeepsTheEnd: like the macOS Finder, a long game name keeps
+// about two thirds of its room for the start and the rest for the end, so a
+// dozen "Destruction Derby Raw (Europe) (Disc N)" rows stay apart.
+func TestClipMiddleKeepsTheEnd(t *testing.T) {
+	cases := []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"Destruction Derby Raw (Europe) (Disc 2).chd", 30, "Destruction Derby ...sc 2).chd"},
+		{"Pokémon Red Version", 10, "Pokém...on"},
+		{"Pokémon", 7, "Pokémon"},
+		{"日本語のゲーム名前です", 8, "日本語の...す"},
+		{"abc", 3, "abc"},
+	}
+	for _, k := range cases {
+		got := clipMiddle(k.in, k.n)
+		if got != k.want {
+			t.Errorf("clipMiddle(%q, %d) = %q, want %q", k.in, k.n, got, k.want)
+		}
+		if n := len([]rune(got)); n > k.n {
+			t.Errorf("clipMiddle(%q, %d) = %q: %d runes", k.in, k.n, got, n)
 		}
 	}
 }

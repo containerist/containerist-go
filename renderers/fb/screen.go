@@ -44,9 +44,10 @@
 //	                         2 = Retype password
 //	connectSsid / connectUrl / connectQr   connect panel (home / os:connect)
 //	osName / osSummary                     SYSTEM-root info panel ("os")
-//	nests[]         {name, saved, away, current}  right panel when "os:nest" is
+//	nests[]         {name, saved, away, current, currentText}  right panel when "os:nest" is
 //	                         selected; saved → "name *", away → dimmed "not found",
-//	                         current (the connected nest) → tagged "connected"
+//	                         current (the connected nest) → tagged "connected", or
+//	                         with currentText (e.g. "active") that text
 //	nestMsg / nestMsgErr       last on-screen nest change's outcome (os:nest)
 //	choiceTitle / choiceSubject / choiceTag / choiceText   the os:nest dialog:
 //	                         heading, the nest's label, its tag ("connected" |
@@ -469,6 +470,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.saved = append(note.saved, fieldSet(n, "saved"))
 			note.away = append(note.away, fieldSet(n, "away"))
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
+			note.currentText = append(note.currentText, readStringField(n, "currentText"))
 		}
 		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	case selected == "os:wifi":
@@ -740,7 +742,7 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 	hline(img, px, pr, panelTop+27, r.Foreground)
 	cols := (pr - px) / 7
 	y := panelTop + 52
-	r.drawText(img, clipText(game, cols), px, y, r.Foreground)
+	r.drawText(img, clipMiddle(game, cols), px, y, r.Foreground)
 	r.drawText(img, "is on the cartridge", px, y+22, muted)
 	r.drawText(img, "with another size.", px, y+44, muted)
 	by := y + 80
@@ -1174,7 +1176,7 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			nx = px + 12
 		}
 		if note.clip { // nest view: columns are narrow; the classic list is unclipped
-			name = clipText(name, (pr-nx)/7-2)
+			name = clipMiddle(name, (pr-nx)/7-2) // the end tells "(Track 01)" from "(Track 02)"
 		}
 		r.drawText(img, name, nx, y, c)
 		if away {
@@ -1188,7 +1190,11 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			// The joined network: " - connected" right after its name.
 			tx := nx + (len(items[sl.index])+1)*7
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
-			r.drawText(img, "connected", tx+14, y, r.Accent)
+			tag := "connected"
+			if sl.index < len(note.currentText) && note.currentText[sl.index] != "" {
+				tag = note.currentText[sl.index]
+			}
+			r.drawText(img, tag, tx+14, y, r.Accent)
 		}
 		if sl.index < len(note.both) && note.both[sl.index] {
 			draw.Draw(img, image.Rect(px, y-8, px+5, y-3), &image.Uniform{r.Secondary}, image.Point{}, draw.Src)
@@ -1218,20 +1224,21 @@ func gameRow(g any) (label string, folder bool) {
 // network is saved ("name *") and away (saved, not seen by the scan).
 // Games: per row whether it is dimmed (a folder, not a game).
 type listNote struct {
-	text      string
-	err       bool
-	current   string // Wi-Fi: the joined network, tagged by name
-	currentAt []bool // nest: per row, connected (tagged by row: names may repeat)
-	saved     []bool
-	away      []bool
-	awayText  string // the away marker's text; empty = "not in range"
-	dimmed    []bool
-	clip      bool    // clip names to the column (nest view only)
-	both      []bool  // game exists on both sides (nest view): a mark leading the row
-	bar       bool    // draw a progress bar under the status line
-	frac      float64 // the bar's fill, 0..1
-	source    string  // nest view: the column's source (CARTRIDGE / NEST) above the folder
-	sourceOn  bool    // the source's list or tower has focus
+	text        string
+	err         bool
+	current     string   // Wi-Fi: the joined network, tagged by name
+	currentAt   []bool   // nest: per row, connected (tagged by row: names may repeat)
+	currentText []string // nest: per row, the tag instead of "connected" ("" = default)
+	saved       []bool
+	away        []bool
+	awayText    string // the away marker's text; empty = "not in range"
+	dimmed      []bool
+	clip        bool    // clip names to the column (nest view only)
+	both        []bool  // game exists on both sides (nest view): a mark leading the row
+	bar         bool    // draw a progress bar under the status line
+	frac        float64 // the bar's fill, 0..1
+	source      string  // nest view: the column's source (CARTRIDGE / NEST) above the folder
+	sourceOn    bool    // the source's list or tower has focus
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
@@ -1710,4 +1717,18 @@ func (r *Renderer) drawQR(img *image.RGBA, payload string, x, y, size int) {
 	qi := q.Image(size)
 	bnds := qi.Bounds()
 	draw.Draw(img, image.Rect(x, y, x+bnds.Dx(), y+bnds.Dy()), qi, bnds.Min, draw.Src)
+}
+
+// clipMiddle shortens a game name to at most n runes the way the macOS
+// Finder does: about two thirds of the room keep the start, "..." marks the
+// cut, the rest keeps the end ("Destruction Derby ...sc 2).chd"), so names
+// that differ only at the end stay apart. Never cuts inside a rune.
+func clipMiddle(s string, n int) string {
+	rs := []rune(s)
+	if len(rs) <= n || n < 4 {
+		return s
+	}
+	keep := n - 3
+	head := (keep*2 + 2) / 3
+	return string(rs[:head]) + "..." + string(rs[len(rs)-(keep-head):])
 }
