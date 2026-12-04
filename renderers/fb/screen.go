@@ -1036,10 +1036,10 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 	// would touch the tower is left out for that frame.
 	cart, cartColor := cartridgeFooter(readStringField(b.Fields, "cartState"), r.Accent, muted)
 	stash := readStringField(b.Fields, "stashFree")
-	cx, cy := x+(len(label)+1+runeLen(val))*7, wy
+	cx, cy := x+(len(label)+1+runeLen(ascii(val)))*7, wy
 	part := func(plabel, pval string, pcolor color.Color) bool {
 		const sep = "  ·  "
-		w := (len(plabel) + 1 + runeLen(pval)) * 7
+		w := (len(plabel) + 1 + runeLen(ascii(pval))) * 7
 		if cx+runeLen(sep)*7+w > right {
 			// Only the hint row's own line is bound by right; the lines
 			// above it have the whole canvas.
