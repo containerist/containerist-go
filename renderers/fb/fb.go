@@ -69,7 +69,7 @@ func New() *Renderer {
 		Accent:     color.RGBA{0x2a, 0xa1, 0x98, 0xff},
 		OnAccent:   color.RGBA{0xff, 0xff, 0xff, 0xff},
 		Secondary:  color.RGBA{0xc7, 0x7d, 0xff, 0xff},
-		Title:      "FLASHER",
+		Title:      "CARTER",
 	}
 }
 

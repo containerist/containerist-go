@@ -1,6 +1,6 @@
 // Package spa is the SPA adapter: CTN-over-HTTP for the Floater client.
 //
-// flasher-ctn-server is pure wire: every route is a CTN endpoint and
+// carter-server is pure wire: every route is a CTN endpoint and
 // APIPrefix defaults to "" (the adapter owns all paths). Routing is by
 // suffix + the places/ / stacks/ namespaces. All responses are CTN
 // (text/ctn):

@@ -947,7 +947,7 @@ nests:
 }
 
 // A nest row's optional currentText replaces the default "connected" tag
-// (the flasher's stash says "active").
+// (carter's stash says "active").
 func TestNestFloorCurrentTextReplacesTheTag(t *testing.T) {
 	doc := func(extra string) string {
 		return `CTN: screen-systems

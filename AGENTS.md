@@ -17,7 +17,8 @@ machine).
 - `docs/*.md` here are **STALE 4.2.1 copies** (each has a header saying so).
   Do not read them as canon.
 - Consumed by the instances through `replace containerist => ../../../containerist-go`:
-  `~/sites/rook/flasher/flasher-on-ctn` and `~/sites/rook/nest/nest-server`.
+  `~/sites/rook/carter/carter-on-ctn` (carter, called flasher until 2026-12-04;
+  the old `~/sites/rook/flasher` repo points here too) and `~/sites/rook/nest/nest-server`.
   A change here is live in both. Do not break their builds.
 - **Isn't:** an application, or home to any instance's logic or names (see 6).
 - README layout table is outdated (`stackers/web` etc.); the real dirs are below.
@@ -96,9 +97,9 @@ The framework defines no block types of its own beyond `CTN: error`,
 `content-type`; ACTS-SPEC). Instance block schemas live with their producer mod.
 
 The one exception today: `screen-systems` (producer
-`flasher-on-ctn/modules/flasher/screen-systems.go`) is documented in the
+`carter-on-ctn/modules/carter/screen-systems.go`) is documented in the
 comment at the top of `renderers/fb/screen.go`. It is a **contract with the
-flasher instance**; keep the two in sync (a mismatch fails silently: the field
+carter instance**; keep the two in sync (a mismatch fails silently: the field
 reads empty).
 (refactor phase 2, planned: the schema comment moves next to the producer; a test asserts every emitted field is documented.)
 
@@ -112,16 +113,16 @@ From the spec (every phase):
 - No new package-level mutable vars in mod packages.
 - No visual change without K's approval; refactors are pixel-identical.
 - No new dependencies: no DI container, no event bus, no reflection-based registry.
-- flasher-rich keeps working unchanged: `/screen/state` keys and `/api/*` stay stable.
+- carter-rich keeps working unchanged: `/screen/state` keys and `/api/*` stay stable.
 
 Known violations, to be removed (not copied):
 
-- `renderers/fb/screen.go` draws the flasher's `screen-systems` and is full of
-  flasher names. **Known violation, moving to the flasher in refactor phase 2.**
-- `renderers/fb/fb.go` `dispatchBlock` also names flasher block types
+- `renderers/fb/screen.go` draws carter's `screen-systems` and is full of
+  carter names. **Known violation, moving to carter in refactor phase 2.**
+- `renderers/fb/fb.go` `dispatchBlock` also names carter block types
   (`cartridge-status`, `flash-message`, `screen-systems`, `wifi-status`,
   `wifi-list`, `retropie-systems`, `retropie-games`, `flash-form`) with their
-  draw functions; `drawCartridgeStatus` also switches on the flasher's
+  draw functions; `drawCartridgeStatus` also switches on carter's
   cartridge states `absent`, `present`, `retropie`, `busy`. And
   `renderers/fb/nest_test.go` tests the nest view. Same fate (phase 2).
 - Do not edit `docs/*.md`; they are stale. Fix the canon in `~/sites/containerist`.
@@ -148,4 +149,4 @@ go test ./adapters/spa/ ./renderers/placespec/   # WIRE-SPEC conformance witness
   (see `renderers/fb/nest_test.go`); unset = no files.
 - The binaries `/ctnr` and `/ctnrd` are git-ignored.
 - Instances' tests are the other half of the guard: run `go test ./...` in
-  `flasher-on-ctn` and `nest-server` after any change here.
+  `carter-on-ctn` and `nest-server` after any change here.

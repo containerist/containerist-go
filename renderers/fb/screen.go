@@ -1,8 +1,8 @@
-// Screen rendering for the on-rook "cartridge tower" — the flasher-bare
+// Screen rendering for the on-rook "cartridge tower" — the carter-bare
 // surface. Everything specific to that screen lives here; the rest of
 // the package (fb.go) is the generic CTN→PNG renderer.
 //
-// It draws ONE block type, `screen-systems`, emitted by the flasher
+// It draws ONE block type, `screen-systems`, emitted by carter
 // ScreenSystems mod. That block is the contract between the mod (which
 // fetches keymaker data) and this renderer. Schema:
 //
@@ -34,7 +34,7 @@
 //	                           selected; saved → "name *", away (saved,
 //	                           not seen by the scan) → dimmed, "not in range"
 //	wifiMsg / wifiMsgErr       last on-screen join's outcome (os:wifi)
-//	clientConnected flag       a flasher-rich browser is polling (the Wi-Fi footer
+//	clientConnected flag       a carter-rich browser is polling (the Wi-Fi footer
 //	                         counts it as a connected laptop)
 //	entry           flag       the keyboard is open (os:wifi password, os:nest address)
 //	entrySsid / entryText      the network being joined + typed text
@@ -106,7 +106,7 @@
 //	tabs / side     flag / "rook"|"nest"  narrow canvas (<640) with nest: a ROOK | NEST
 //	                         tab row over the tower; the panel shows the side's list
 //
-// Keep these names in sync with modules/flasher/screen-systems.go (the
+// Keep these names in sync with modules/carter/screen-systems.go (the
 // producer); a mismatch fails silently — the field just reads empty.
 package fb
 
@@ -325,7 +325,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	// the selected item within the right panel.
 	focusRight := readStringField(b.Fields, "focus") == "right"
 	panelIndex := readIntField(b.Fields, "panelIndex")
-	// A laptop counts as connected via an active flasher-rich browser or an
+	// A laptop counts as connected via an active carter-rich browser or an
 	// associated AP station. Used by the footer and the home panel.
 	connected := readStringField(b.Fields, "clientConnected") != "" || readIntField(b.Fields, "hotspotClients") > 0
 	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
@@ -988,7 +988,7 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 // rook is single-radio, so it's either on an upstream network OR serving its
 // own hotspot. A laptop counts as connected either via the AP's
 // associated-station count (hotspotClients, real on hardware) or via an
-// active flasher-rich browser (clientConnected, tracked by flasher-server's
+// active carter-rich browser (clientConnected, tracked by carter-server's
 // heartbeat):
 //
 //	upstream joined      → "Wi-Fi: <ssid>"                 (active)
@@ -1494,7 +1494,7 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 		r.drawText(img, summary, px, y, r.Secondary)
 		y += 18
 	}
-	// boot mode (RAM mode, flasher/core)
+	// boot mode (RAM mode, carter/core)
 	if mode := readStringField(b.Fields, "mode"); mode != "" {
 		text := mode // the producer's words, e.g. "RAM mode"
 		if fb := readStringField(b.Fields, "modeFallback"); fb != "" {

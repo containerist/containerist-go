@@ -17,7 +17,7 @@ import (
 )
 
 // The SYSTEM > Extras list, its RESTART dialog, and the boot-mode lines on
-// the SYSTEM landing (flasher/core). Producer: screen-systems.go.
+// the SYSTEM landing (carter/core). Producer: screen-systems.go.
 const extrasHead = `CTN: screen-systems
 selected: "os:extras"
 name: "games"
@@ -57,7 +57,7 @@ var extrasCases = []struct{ name, ctn string }{
 	{"mode-cartridge-fallback", modeHead + "mode: \"Cartridge mode\"\nmodeFallback: \"too little RAM (812000 kB, need 2148576 kB)\"\n---\n"},
 }
 
-// renderDevice is renderBG in the live screen's palette (cmd/flasher-server),
+// renderDevice is renderBG in the live screen's palette (cmd/carter-server),
 // for the review PNGs.
 func renderDevice(t *testing.T, ctn string, w, h int) *image.RGBA {
 	t.Helper()
