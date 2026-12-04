@@ -2,6 +2,7 @@ package fb
 
 import (
 	"image"
+	"image/color"
 	"strings"
 
 	"containerist"
@@ -69,14 +70,37 @@ func cartNameLines(full, code string, cols, maxLines int) []string {
 
 // drawCartName draws the name at the canvas's top left, in the foreground,
 // into the strip above limit (the y where the tower's roof, or its tab row,
-// begins): as many lines as fit, the code always shown. No cartName, nothing.
+// begins): as many lines as fit, the code always shown, the label muted (as
+// in the footer). No cartName, nothing.
 func (r *Renderer) drawCartName(img *image.RGBA, b containerist.Block, x, cols, limit int) {
 	name := readStringField(b.Fields, "cartName")
 	if name == "" {
 		return
 	}
 	n := (limit - cartNameGap - cartNameTop) / cartNamePitch
-	for i, ln := range cartNameLines(name, readStringField(b.Fields, "cartCode"), cols, n) {
-		r.drawText(img, ln, x, cartNameTop+11+i*cartNamePitch, r.Foreground)
+	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
+	for i, ln := range cartNameBlock(name, readStringField(b.Fields, "cartCode"), cols, n) {
+		y := cartNameTop + 11 + i*cartNamePitch
+		if i == 0 && strings.HasPrefix(ln, cartNameLabel) {
+			r.drawText(img, cartNameLabel, x, y, muted)
+			ln, x0 := strings.TrimPrefix(ln, cartNameLabel), x+len(cartNameLabel)*7
+			r.drawText(img, ln, x0, y, r.Foreground)
+			continue
+		}
+		r.drawText(img, ln, x, y, r.Foreground)
 	}
+}
+
+// cartNameLabel says what the name is: without it, a stranger reads
+// "Verlorenes Signalnetz nach dem Absturz" as a message.
+const cartNameLabel = "Cartridge:"
+
+// cartNameBlock is the label and the name in at most maxLines lines: the
+// label on a line of its own when the whole name still fits below it, else
+// leading the first line ("Cartridge: Verlorenes ...").
+func cartNameBlock(full, code string, cols, maxLines int) []string {
+	if name := cartNameLines(full, code, cols, maxLines); len(cartNameLines(full, code, cols, maxLines+1)) <= maxLines-1 {
+		return append([]string{cartNameLabel}, name...)
+	}
+	return cartNameLines(cartNameLabel+" "+full, code, cols, maxLines)
 }

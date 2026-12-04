@@ -107,17 +107,18 @@ func TestCartNameEmptyDrawsNothing(t *testing.T) {
 	}
 }
 
-// At 480x320 a long name takes two lines, not one.
+// At 480x320 (two lines) a short name gets the label on a line of its own;
+// a long one shares line 1 with the label and wraps to line 2.
 func TestCartNameWrapsAt480(t *testing.T) {
 	r := New()
 	short := renderBG(t, nameHome+"cartName: \"Kurz · AB23\"\ncartCode: \"AB23\"\n---\n", 480, 320)
 	long := renderBG(t, nameHome+nameFields+"---\n", 480, 320)
-	// line 2 sits 14 px below line 1 (baselines 17 and 31)
-	if countIn(short, r.Foreground, 0, 20, 180, 34) != 0 {
-		t.Fatal("short name leaks onto line 2")
+	// line 1 at y 6..20, line 2 at y 20..34 (baselines 17 and 31)
+	if countIn(short, r.Foreground, 0, 6, 180, 20) != 0 || countIn(short, r.Foreground, 0, 20, 180, 34) < 20 {
+		t.Fatal("short name: not label on line 1, name on line 2")
 	}
-	if countIn(long, r.Foreground, 0, 20, 180, 34) < 20 {
-		t.Fatal("long name did not wrap to line 2")
+	if countIn(long, r.Foreground, 0, 6, 180, 20) < 20 || countIn(long, r.Foreground, 0, 20, 180, 34) < 20 {
+		t.Fatal("long name: not label and name on line 1, more on line 2")
 	}
 }
 
@@ -222,5 +223,22 @@ func TestCartNameUmlautsFitAt480(t *testing.T) {
 	}
 	if n < 40 {
 		t.Fatalf("name draws %d pixels", n)
+	}
+}
+
+// The block starts with "Cartridge:", on its own line when there is room.
+func TestCartNameLabelOwnLine(t *testing.T) {
+	got := cartNameBlock(cartNameFull, "9VP4", 21, 5)
+	want := []string{"Cartridge:", "Zitterndes Ladelevel", "im Takt · 9VP4"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %q want %q", got, want)
+	}
+}
+
+// Without room for a line of its own, the label leads the first line.
+func TestCartNameLabelInline(t *testing.T) {
+	got := cartNameBlock(cartNameFull, "9VP4", 21, 2)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Cartridge: ") || !strings.HasSuffix(got[1], " · 9VP4") {
+		t.Fatalf("lines %q", got)
 	}
 }
