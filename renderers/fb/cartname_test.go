@@ -147,12 +147,27 @@ func TestCartNameWithTabs(t *testing.T) {
 	}
 }
 
-// The wide nest view has the same tower: the name sits above it too.
+// The nest view names the cartridge under the CARTRIDGE source, not above
+// the tower.
 func TestCartNameInNestView(t *testing.T) {
 	without := renderBG(t, nestCTN, 800, 480)
 	with := renderBG(t, strings.Replace(nestCTN, "nest: 1\n", "nest: 1\n"+nameFields, 1), 800, 480)
-	if pixHash(without) == pixHash(with) {
-		t.Fatal("nest view: name draws nothing")
+	diff := func(x0, y0, x1, y1 int) int {
+		n := 0
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				if without.RGBAAt(x, y) != with.RGBAAt(x, y) {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if diff(0, 0, 200, 90) != 0 {
+		t.Fatal("nest view: the name is drawn above the tower")
+	}
+	if diff(210, 0, 800, 480) < 40 {
+		t.Fatal("nest view: no name under CARTRIDGE")
 	}
 }
 

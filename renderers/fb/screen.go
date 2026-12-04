@@ -130,9 +130,10 @@ const (
 	// Limit: SYSTEM holds at most towerHeight-2 (7) items. More items grow the
 	// tower past towerHeight, and floorHeight no longer fits it above the footer
 	// at 320 px. TestSystemTowerIsNineFloors guards today's 7.
-	gamesWindow = 7 // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
-	towerGap    = 6 // px of background between GAMES and SYSTEM on a split tower
-	headerPitch = 9 // px per letter in a group header: 7 + 2 between bold letters
+	gamesWindow   = 7  // visible game-system slots when GAMES is expanded (= towerHeight - GAMES header - SYSTEM tab)
+	towerGap      = 6  // px of background between GAMES and SYSTEM on a split tower
+	headerPitch   = 9  // px per letter in a group header: 7 + 2 between bold letters
+	subLineHeight = 18 // px a nest-view column header grows by for its name line
 )
 
 // floorHeight is one floor's height in px: 30 on a normal screen, smaller
@@ -616,8 +617,9 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
-	towerTop, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
-	r.drawCartName(img, b, tx, tw/7, towerTop-depth/2)
+	_, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	// The cartridge's name heads the CARTRIDGE column here (one line under
+	// the source), not the strip above the tower.
 
 	// The two lists share the width right of the tower evenly.
 	panelTop := top - 12
@@ -628,6 +630,12 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 
 	cartNote := listNote{clip: true, source: "CARTRIDGE", sourceOn: focus == "left" || focus == "right"}
 	nestNote := listNote{clip: true, source: depot, sourceOn: focus == "nest"}
+	if name := readStringField(b.Fields, "cartName"); name != "" {
+		if ln := cartNameLines(name, readStringField(b.Fields, "cartCode"), (c2r-c2x)/7, 1); len(ln) == 1 {
+			cartNote.sub = ln[0]
+		}
+		cartNote.subLine, nestNote.subLine = true, true // both lists start on the same row
+	}
 	var cartItems, nestItems []string
 	for _, g := range asSlice(f["games"]) {
 		name, folder := gameRow(g)
@@ -1114,7 +1122,12 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		r.drawTextLarge(img, note.source, px, panelTop, sc)
 		draw.Draw(img, image.Rect(px, panelTop+6, pr, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
-		r.drawText(img, title, px, panelTop+26, r.Foreground)
+		off := 0
+		if note.subLine {
+			r.drawText(img, note.sub, px, panelTop+24, r.Foreground)
+			off = subLineHeight
+		}
+		r.drawText(img, title, px, panelTop+26+off, r.Foreground)
 		n := 0 // games only: a folder is not counted
 		for i := range items {
 			if i >= len(note.dimmed) || !note.dimmed[i] {
@@ -1122,9 +1135,9 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			}
 		}
 		count := fmt.Sprintf("%d", n)
-		r.drawText(img, count, pr-len(count)*7, panelTop+26, muted)
-		hline(img, px, pr, panelTop+33, line)
-		top = panelTop + 52
+		r.drawText(img, count, pr-len(count)*7, panelTop+26+off, muted)
+		hline(img, px, pr, panelTop+33+off, line)
+		top = panelTop + 52 + off
 	} else {
 		r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 		hline(img, px, pr, panelTop+27, r.Foreground)
@@ -1253,6 +1266,8 @@ type listNote struct {
 	bar         bool    // draw a progress bar under the status line
 	frac        float64 // the bar's fill, 0..1
 	source      string  // nest view: the column's source (CARTRIDGE / NEST) above the folder
+	sub         string  // nest view: a line under the source (the cartridge's name)
+	subLine     bool    // nest view: reserve that line (both columns, so the lists align)
 	sourceOn    bool    // the source's list or tower has focus
 }
 
