@@ -92,7 +92,8 @@
 //	                         (the choice fields also carry the os:eject confirm)
 //	clonePhase      string   os:clone (clone.go): "idle" | "reading" | "writing" | "growing" |
 //	                         "ids" | "naming" | "checking" | "done" | "unverified" | "error" | "stuck"
-//	clonePct / cloneLeft     int 0..100 of the phase / time left "m:ss" (absent = unknown)
+//	clonePct / cloneLeft     int 0..100 of the phase / time left "m:ss" (absent = unknown);
+//	                         checking at 0 → "Checking..." (the real check reports none)
 //	cloneErr        string   the last job's error (red; with an image held: "Write failed: ...")
 //	cloneSrcMap / cloneRamMap / cloneTgtMap   the three block maps: 154 chars
 //	                         (11 x 14 cells) of " " unknown, "." empty, "d" data,
@@ -104,14 +105,16 @@
 //	cloneTgtCode / cloneTgtName / cloneTgtKind / cloneTgtFiles / cloneTgtSize   the
 //	                         card in the reader as a target; kind "retropie" | "blank" |
 //	                         "other" (present = a target is in)
-//	cloneRefusal    string   why that target cannot be written (red)
+//	cloneRefusal    string   why that target cannot be written (red; any state with an
+//	                         image held and a target in, the hint then without "OK write")
 //	cloneNewName / cloneNewCode   the last clone's cartname
 //	cloneDlg        string   "erase" → the erase dialog over the maps (the discard
 //	                         dialogs come as the choice fields)
 //	cloneConfirm    string   the number the erase dialog asks for ("142"; a wheel per digit)
 //	cloneWheels / cloneWheel / cloneConfirmLen   the erase dialog's digits, the
 //	                         one the cursor is on, how many
-//	cloneMsg / cloneMsgErr   the last clone action's outcome ("Wrong number")
+//	cloneMsg / cloneMsgErr   the last clone action's outcome ("Wrong number"; not
+//	                         repeated when it is the refusal shown)
 //	cloneNeedsRAM   flag     Cartridge mode: the description and "Clone needs RAM mode"
 //	nest            flag     three-column view: one tower | cartridge games |
 //	                         nest games (needs a canvas ≥ 640 wide)

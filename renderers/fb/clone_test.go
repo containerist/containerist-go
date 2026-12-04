@@ -127,6 +127,7 @@ var cloneCases = []struct{ name, ctn string }{
 	{"unverified", cloneCTN("unverified", cloneImg+"cloneTgtCode: \"K2TQ\"\ncloneTgtName: \"Stilles Pixelmoor · K2TQ\"\ncloneTgtKind: \"retropie\"\ncloneTgtFiles: 142\ncloneTgtSize: \"29.8 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(cloneN))},
 	{"error", cloneCTN("error", cloneImg+cloneTarget+"cloneErr: \"the card stopped answering\"\n", srcMap(cloneN), ramMap(cloneN), tgtMap(70))},
 	{"needs-ram", cloneHead + "cloneNeedsRAM: 1\n---\n"},
+	{"done-refused", cloneCTN("done", cloneImg+cloneTarget+"cloneRefusal: \"Too small: needs 4.7 GB\"\ncloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", srcMap(cloneN), ramMap(cloneN), strings.Repeat(".", cloneN))},
 }
 
 // renderClone draws a case as the device does: 480x320, the live screen's
@@ -153,7 +154,7 @@ func renderCloneAt(t *testing.T, ctn string, w, h int) *image.RGBA {
 }
 
 // One PNG golden per state at 480x320 (testdata/clone/<state>.png) and at
-// rio's 512x300 (512-<state>.png); -update rewrites them. CLONE_PNG_DIR=<dir> also writes each, and the classic screen at
+// rio's 512x300 (512-<state>.png) and at 960x360 (960-<state>.png); -update rewrites them. CLONE_PNG_DIR=<dir> also writes each, and the classic screen at
 // the same size, there for review.
 func TestClonePanelGoldens(t *testing.T) {
 	dir := os.Getenv("CLONE_PNG_DIR")
@@ -169,7 +170,7 @@ func TestClonePanelGoldens(t *testing.T) {
 	for _, sz := range []struct {
 		prefix string
 		w, h   int
-	}{{"", 480, 320}, {"512-", 512, 300}} {
+	}{{"", 480, 320}, {"512-", 512, 300}, {"960-", 960, 360}} {
 		for _, c := range cloneCases {
 			cloneGolden(t, sz.prefix+c.name, renderCloneAt(t, c.ctn, sz.w, sz.h), dir, save)
 		}
@@ -244,7 +245,15 @@ func TestCloneViewWords(t *testing.T) {
 		{"checking", cloneCases[6].ctn, "Checking 40%", "B abort"},
 		{"done", cloneCases[7].ctn, "Cloned: Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
 		{"unverified", cloneCases[8].ctn, "Cloned, not verified: Stilles Pixelmoor · K2TQ | Insert the next card.", "X discard image"},
-		{"write error", cloneCases[9].ctn, "Write failed: the card stopped answering. This card needs to be written again.", "X discard image"},
+		{"write error", cloneCases[9].ctn, "Write failed: the card stopped answering. This card needs to be written again.", "OK write  X discard image"},
+		{"write error, card out", cloneCTN("error", cloneImg+"cloneErr: \"the target is gone\"\n", "", "", ""), "Write failed: the target is gone. This card needs to be written again.", "X discard image"},
+		{"write error, refused", cloneCTN("error", cloneImg+cloneTarget+"cloneErr: \"the target is gone\"\ncloneRefusal: \"Too small\"\n", "", "", ""), "Write failed: the target is gone. This card needs to be written again. | Too small", "X discard image"},
+		{"stuck", cloneCTN("stuck", cloneImg+cloneTarget+"cloneErr: \"power-cycle the rook\"\n", "", "", ""), "power-cycle the rook", "X discard image"},
+		{"done, next card", cloneCTN("done", cloneImg+cloneTarget+"cloneNewName: \"Stilles Pixelmoor · K2TQ\"\ncloneNewCode: \"K2TQ\"\n", "", "", ""), "Cloned: Stilles Pixelmoor · K2TQ", "OK write  X discard image"},
+		{"done, refused", cloneCases[11].ctn, "Cloned: Stilles Pixelmoor · K2TQ | Too small: needs 4.7 GB", "X discard image"},
+		{"unverified, refused", cloneCTN("unverified", cloneImg+cloneTarget+"cloneRefusal: \"Too small\"\ncloneNewCode: \"K2TQ\"\n", "", "", ""), "Cloned, not verified: K2TQ | Too small", "X discard image"},
+		{"refused, ok pressed", cloneCTN("idle", cloneImg+cloneTarget+"cloneRefusal: \"Too small\"\ncloneMsg: \"Too small\"\ncloneMsgErr: 1\n", "", "", ""), "Image ready: 9VP4, 5.7 GB. | Too small", "X discard image"},
+		{"checking, no progress", cloneCTN("checking", cloneImg+cloneTarget+"cloneNewCode: \"K2TQ\"\n", "", "", ""), "Checking...", "B abort"},
 		{"read error", cloneCTN("error", cloneSrc+"cloneSrcIn: 1\ncloneErr: \"Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)\"\n", "", "", ""), "Not enough RAM for this cartridge (read 3.0 of ~5.9 GB)", ""},
 		{"msg", cloneCTN("idle", cloneSrc+"cloneSrcIn: 1\ncloneMsg: \"A clone is running\"\ncloneMsgErr: 1\n", "", "", ""), "Read this cartridge: Zitterndes Ladelevel im Nebel bei Nacht · 9VP4, 142 game files | A clone is running", "OK read"},
 	} {

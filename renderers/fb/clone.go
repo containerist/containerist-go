@@ -270,6 +270,18 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 	}
 
 	add := func(text string, c color.Color) { v.lines = append(v.lines, cloneLine{text, c}) }
+	// nextTarget is the hint with an image held: OK writes a card in the
+	// reader unless it is refused, and then the refusal says why.
+	refusal := f("cloneRefusal")
+	nextTarget := func(tgtIn bool) string {
+		switch {
+		case tgtIn && refusal != "":
+			add(refusal, errorRed)
+		case tgtIn:
+			return "OK write  X discard image"
+		}
+		return "X discard image"
+	}
 	left := func() {
 		if l := f("cloneLeft"); l != "" {
 			add(l+" left", muted)
@@ -287,7 +299,11 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 	case cloneWriteSteps[phase] != "":
 		add(cloneWriteSteps[phase], r.Foreground)
 	case phase == "checking":
-		add(fmt.Sprintf("Checking %d%%", pct), r.Foreground)
+		if pct == 0 { // clone_check.sh reports no progress: only the sim's has a %
+			add("Checking...", r.Foreground)
+		} else {
+			add(fmt.Sprintf("Checking %d%%", pct), r.Foreground)
+		}
 		left()
 		v.hint = "B abort"
 	case phase == "error" || phase == "stuck":
@@ -296,7 +312,10 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 			reason = "Write failed: " + strings.TrimSuffix(reason, ".") + ". This card needs to be written again."
 		}
 		add(reason, errorRed)
-		if img != "" {
+		switch {
+		case phase == "error" && img != "": // the card can be written again
+			v.hint = nextTarget(v.tgtIn)
+		case img != "":
 			v.hint = "X discard image"
 		}
 	case phase == "done" || phase == "unverified":
@@ -308,24 +327,22 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 		}
 		v.hint = "X discard image"
 		if v.tgtIn && tgtCode != newCode {
-			v.hint = "OK write  X discard image"
+			v.hint = nextTarget(true)
 		} else {
 			add("Insert the next card.", muted)
 		}
 	case img != "":
 		add("Image ready: "+or(f("cloneSrcCode"), "?")+", "+img+".", r.Foreground)
-		v.hint = "X discard image"
 		switch {
-		case v.tgtIn && f("cloneRefusal") != "":
-			add(f("cloneRefusal"), errorRed)
-		case v.tgtIn:
+		case v.tgtIn && refusal == "":
 			add("Write it onto "+or(f("cloneTgtName"), cloneTargetWords(b)), muted)
-			v.hint = "OK write  X discard image"
+		case v.tgtIn: // nextTarget says the refusal
 		case v.srcIn:
 			add("Eject it, insert the one to write.", muted)
 		default:
 			add("Reader empty. Insert the one to write.", muted)
 		}
+		v.hint = nextTarget(v.tgtIn)
 	case f("cloneSrcName") != "":
 		text := fmt.Sprintf("Read this cartridge: %s, %s", f("cloneSrcName"), gameFilesText(readIntField(b.Fields, "cloneSrcFiles")))
 		if used := f("cloneSrcUsed"); used != "" {
@@ -336,7 +353,8 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 	default:
 		add("Insert the cartridge to clone.", muted)
 	}
-	if msg := f("cloneMsg"); msg != "" && f("cloneDlg") != "erase" {
+	// a refusal the panel already says (ok on a refused target) is not repeated
+	if msg := f("cloneMsg"); msg != "" && f("cloneDlg") != "erase" && (msg != refusal || !v.tgtIn) {
 		c := muted
 		if f("cloneMsgErr") != "" {
 			c = errorRed
@@ -434,12 +452,12 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 
 	textTop := panelTop + cloneTextDY
 	hintY, lines, hintRow := cloneTextLayout(r.Height, panelTop)
-	for i, ln := range wrapClipped(v.lines, cols, lines) {
-		r.drawText(img, ln.text, px, textTop+i*cloneLinePx, ln.c)
-	}
-	if v.erase {
+	if v.erase { // the dialog says it all: no status under it on a tall screen
 		r.drawEraseDialog(img, b, px, panelTop, muted)
 		return false // the dialog has its own hint
+	}
+	for i, ln := range wrapClipped(v.lines, cols, lines) {
+		r.drawText(img, ln.text, px, textTop+i*cloneLinePx, ln.c)
 	}
 	if v.hint == "" {
 		return false // the footer keeps its line
