@@ -26,10 +26,16 @@
 //	systems[]       {system, filecount}  GAMES group floors
 //	osItems[]       {id, label, disabled}  SYSTEM group sub-items;
 //	                           disabled (nothing to act on) → greyed, no ›
-//	games[]         {name, folder, entries}  right panel when a system is selected;
+//	games[]         {name, folder, entries, files, missing, members}  right panel when
+//	                           a system is selected;
 //	                           folder (an emulator's save dir) → dimmed, never
 //	                           highlighted, not in the nest view's count;
-//	                           entries (visible files in the folder) → " (N files)"
+//	                           entries (visible files in the folder) → " (N files)";
+//	                           files (a set: an index and its files, > 1) → " (N files)";
+//	                           missing (of those) → " (P of N files)", amber;
+//	                           members[] {name, missing}  the set's files but the index:
+//	                           the focused list's selected set unfolds them under it,
+//	                           indented, dimmed, not counted (missing → amber " (missing)")
 //	networks[]      {ssid, saved, away}  right panel when "os:wifi" is
 //	                           selected; saved → "name *", away (saved,
 //	                           not seen by the scan) → dimmed, "not in range"
@@ -129,7 +135,10 @@
 //	                         cartridge holds only save folders (outlined mark, not
 //	                         greyed). A floor neither side has is greyed out.
 //	games[].both / nestGames[]{name, both}  "on both sides" mark
+//	nestGames[]{files, missing, members}  a set, as in games[]
 //	copyActive / copyFrom / copyGame / copyDone / copyTotal / copyMsg / copyMsgErr
+//	copyFile / copyFileNo / copyFiles  a set's copy: the file it is on and its
+//	                         number of copyFiles (only while it runs, copyFiles > 1)
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
 //	focus           also "nest" (nest list) | "tabs"
 //	depotName       string   what the depot is called on screen: "STASH" | "NEST"
@@ -550,21 +559,12 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	case nestData && selected != "":
 		// tabs on a game floor: the current side's list in the one panel
 		note := listNote{clip: true}
-		items, index := []string(nil), panelIndex
+		list, index := asSlice(f["games"]), panelIndex
 		if nestSide {
-			for _, g := range asSlice(f["nestGames"]) {
-				items = append(items, mstr(g, "name"))
-				note.both = append(note.both, mstr(g, "both") != "")
-			}
-			index = readIntField(b.Fields, "nestIndex")
-		} else {
-			for _, g := range asSlice(f["games"]) {
-				name, folder := gameRow(g)
-				items = append(items, name)
-				note.dimmed = append(note.dimmed, folder)
-				note.both = append(note.both, mstr(g, "both") != "")
-			}
+			list, index = asSlice(f["nestGames"]), readIntField(b.Fields, "nestIndex")
 		}
+		items, members := gameRows(list, &note, true)
+		items = unfold(items, &note, members, index, focusRight)
 		applyCopyStatus(b, &note)
 		pr := r.Width - 12
 		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
@@ -583,12 +583,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 	default: // a game system
 		var note listNote
-		var items []string
-		for _, g := range asSlice(f["games"]) {
-			name, folder := gameRow(g)
-			items = append(items, name)
-			note.dimmed = append(note.dimmed, folder)
-		}
+		items, members := gameRows(asSlice(f["games"]), &note, false)
+		items = unfold(items, &note, members, panelIndex, focusRight)
 		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
 	}
 	footerRight := r.Width - 12
@@ -639,7 +635,6 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
 	line := color.RGBA{0x2d, 0x2d, 0x35, 0xff}
 	asSlice := func(v any) []any { s, _ := v.([]any); return s }
-	mstr := fieldStr
 
 	// The tower sits where the normal screen has it; the footer keeps the
 	// nest view's margin.
@@ -672,17 +667,10 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		}
 		cartNote.subLine, nestNote.subLine = true, true // both lists start on the same row
 	}
-	var cartItems, nestItems []string
-	for _, g := range asSlice(f["games"]) {
-		name, folder := gameRow(g)
-		cartItems = append(cartItems, name)
-		cartNote.dimmed = append(cartNote.dimmed, folder)
-		cartNote.both = append(cartNote.both, mstr(g, "both") != "")
-	}
-	for _, g := range asSlice(f["nestGames"]) {
-		nestItems = append(nestItems, mstr(g, "name"))
-		nestNote.both = append(nestNote.both, mstr(g, "both") != "")
-	}
+	cartItems, cartMembers := gameRows(asSlice(f["games"]), &cartNote, true)
+	cartItems = unfold(cartItems, &cartNote, cartMembers, readIntField(b.Fields, "panelIndex"), focus == "right")
+	nestItems, nestMembers := gameRows(asSlice(f["nestGames"]), &nestNote, true)
+	nestItems = unfold(nestItems, &nestNote, nestMembers, readIntField(b.Fields, "nestIndex"), focus == "nest")
 
 	// Copy progress / outcome goes on the TARGET column.
 	target := &nestNote
@@ -735,16 +723,29 @@ func choiceHint(tabs bool) string {
 func applyCopyStatus(b containerist.Block, note *listNote) {
 	if readStringField(b.Fields, "copyActive") != "" {
 		done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
-		pct := 0
 		if total > 0 {
-			pct = done * 100 / total
 			note.frac = float64(done) / float64(total)
 		}
-		note.text = fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
+		note.text = copyLine(b)
 		note.bar = true
 	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
 		note.text, note.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
 	}
+}
+
+// copyLine is the running copy's status text. A set names the file it is
+// on and its number; the percent is of all the copy's bytes either way, so
+// it never drops back between files.
+func copyLine(b containerist.Block) string {
+	done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
+	pct := 0
+	if total > 0 {
+		pct = done * 100 / total
+	}
+	if n := readIntField(b.Fields, "copyFiles"); n > 1 {
+		return fmt.Sprintf("copying %d/%d %s %d%%", readIntField(b.Fields, "copyFileNo"), n, readStringField(b.Fields, "copyFile"), pct)
+	}
+	return fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
 }
 
 // depotLabel is what the depot is called on screen: the producer's word
@@ -1226,6 +1227,9 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if away || sl.index < len(note.dimmed) && note.dimmed[sl.index] {
 			c = muted // a saved network from another place, or a folder: dimmed
 		}
+		if sl.index < len(note.warn) && note.warn[sl.index] {
+			c = warnAmber // an incomplete set, or its missing file
+		}
 		if focused && sl.index == sel && !(sl.index < len(note.dimmed) && note.dimmed[sl.index]) {
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
 		}
@@ -1270,17 +1274,115 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 
 // gameRow reads one games[] row: its label and whether it is a folder (an
 // emulator's save dir: dimmed, never highlighted, not counted). A folder
-// with entries says how many; the suffix is this one line.
+// with entries says how many; the suffix is this one line. A set (a game
+// of several files) says how many, and how many of them are there when
+// some are missing.
 func gameRow(g any) (label string, folder bool) {
 	label, folder = fieldStr(g, "name"), fieldSet(g, "folder")
+	if !folder {
+		files, _ := strconv.Atoi(fieldStr(g, "files"))
+		missing, _ := strconv.Atoi(fieldStr(g, "missing"))
+		switch {
+		case files > 1 && missing > 0:
+			label += fmt.Sprintf(" (%d of %d files)", files-missing, files)
+		case files > 1:
+			label += fmt.Sprintf(" (%d files)", files)
+		}
+		return label, folder
+	}
 	switch n, _ := strconv.Atoi(fieldStr(g, "entries")); {
-	case !folder || n <= 0:
+	case n <= 0:
 	case n == 1:
 		label += " (1 file)"
 	default:
 		label += fmt.Sprintf(" (%d files)", n)
 	}
 	return label, folder
+}
+
+// member is one file of a set, under its index's row when unfolded.
+type member struct {
+	name    string
+	missing bool
+}
+
+// setRow reads a row's set: whether it is incomplete (amber) and its
+// members (nil: one file, nothing to unfold).
+func setRow(g any) (warn bool, members []member) {
+	m, _ := g.(map[string]any)
+	list, _ := m["members"].([]any)
+	for _, v := range list {
+		members = append(members, member{fieldStr(v, "name"), fieldSet(v, "missing")})
+	}
+	// amber exactly when the label says "P of N files"
+	files, _ := strconv.Atoi(fieldStr(g, "files"))
+	n, _ := strconv.Atoi(fieldStr(g, "missing"))
+	return files > 1 && n > 0 && !fieldSet(g, "folder"), members
+}
+
+// gameRows reads a games[] / nestGames[] list into its labels and the
+// note's per-row marks, plus each row's set members for unfold. both: the
+// list marks "on both sides" (the nest view and tabs; the classic list
+// draws no gutter for it).
+func gameRows(list []any, note *listNote, both bool) ([]string, [][]member) {
+	var items []string
+	var members [][]member
+	for _, g := range list {
+		name, folder := gameRow(g)
+		warn, ms := setRow(g)
+		items = append(items, name)
+		members = append(members, ms)
+		note.dimmed = append(note.dimmed, folder)
+		note.warn = append(note.warn, warn)
+		if both {
+			note.both = append(note.both, fieldStr(g, "both") != "")
+		}
+	}
+	return items, members
+}
+
+// unfold shows the selected set's files as rows right under it, while its
+// list has focus. They come after the selection, so sel still points at the
+// set; dimmed, they are neither counted nor highlighted, and carry no both
+// mark (the set's row has it).
+func unfold(items []string, note *listNote, members [][]member, sel int, open bool) []string {
+	if !open || sel < 0 || sel >= len(members) || len(members[sel]) == 0 {
+		return items
+	}
+	at := sel + 1
+	var rows []string
+	var warn []bool
+	for _, m := range members[sel] {
+		label := "  " + m.name
+		if m.missing {
+			label += " (missing)"
+		}
+		rows = append(rows, label)
+		warn = append(warn, m.missing)
+	}
+	dimmed := make([]bool, len(rows))
+	for i := range dimmed {
+		dimmed[i] = true
+	}
+	note.dimmed = insertAt(note.dimmed, at, dimmed)
+	note.warn = insertAt(note.warn, at, warn)
+	if len(note.both) > 0 {
+		note.both = insertAt(note.both, at, make([]bool, len(rows)))
+	}
+	return insertAt(items, at, rows)
+}
+
+// insertAt returns s with v inserted at index i (s padded with zero values
+// when it is shorter).
+func insertAt[T any](s []T, i int, v []T) []T {
+	for len(s) < i {
+		var zero T
+		s = append(s, zero)
+	}
+	out := make([]T, 0, len(s)+len(v))
+	out = append(out, s[:i]...)
+	out = append(out, v...)
+	return append(out, s[i:]...)
 }
 
 // listNote is the extras of a panel list. Wi-Fi: an optional status line
@@ -1305,9 +1407,14 @@ type listNote struct {
 	sub         string  // nest view: a line under the source (the cartridge's name)
 	subLine     bool    // nest view: reserve that line (both columns, so the lists align)
 	sourceOn    bool    // the source's list or tower has focus
+	warn        []bool  // games: amber (an incomplete set, a missing member); the focused selection stays yellow
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
+
+// warnAmber marks what is there but not whole: a set missing files. Not red:
+// nothing failed, and what is there still copies.
+var warnAmber = color.RGBA{0xff, 0xb0, 0x3c, 0xff}
 
 // clipText shortens s to at most n characters (runes: the 7x13 font draws one
 // cell per rune), marking the cut with "...". It never cuts inside a rune.
