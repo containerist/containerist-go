@@ -283,23 +283,48 @@ func TestIncompleteRowIsAmber(t *testing.T) {
 	if n := countIn(renderBG(t, whole, 800, 480), amberC, 0, 0, 800, 480); n != 0 {
 		t.Fatalf("a complete list draws %d amber pixels", n)
 	}
-	// The focused selection is yellow, not amber: the amber left is the
-	// unfolded missing member's.
+	// The focused selection is yellow, not amber. Row 2's band at 800x480:
+	// the list starts at baseline 72 (panelTop 28 + 44), 22 px a row, so its
+	// text sits in y 104..121 (between the row rules at 103 and 125).
 	r := New()
+	const y0, y1 = 104, 122
 	sel := renderBG(t, setsBlock("right", "2"), 800, 480)
-	if n := countIn(sel, r.Accent, 244, 0, 800, 480); n < 40 {
-		t.Fatalf("the selected incomplete row is not yellow (%d px)", n)
+	if n := countIn(sel, r.Accent, 244, y0, 800, y1); n == 0 {
+		t.Error("the selected incomplete row is not yellow")
+	}
+	if n := countIn(sel, amberC, 244, y0, 800, y1); n != 0 {
+		t.Errorf("the selected incomplete row has %d amber pixels", n)
+	}
+	// Control: the same row, the list unfocused, is amber in that band.
+	if n := countIn(renderBG(t, setsBlock("left", "2"), 800, 480), amberC, 244, y0, 800, y1); n == 0 {
+		t.Error("control: the unselected incomplete row has no amber in the band")
 	}
 }
 
 func TestCopyLine(t *testing.T) {
 	b := containerist.ParseCTN(nestCTN)[0]
-	if got := copyLine(b); got != "copying Super Metroid.sfc 50%" {
+	if got := copyLine(b, 80); got != "copying Super Metroid.sfc 50%" {
 		t.Errorf("one file: %q", got)
 	}
+	if got := copyLine(b, 12); got != "copying Super Metroid.sfc 50%" {
+		t.Errorf("one file, narrow: %q (the panel clips it, as before)", got)
+	}
 	b = containerist.ParseCTN(setsNestBlock("right", "1", setsCopying))[0]
-	if got := copyLine(b); got != "copying 2/4 Tekken 3 (Track 2).bin 40%" {
+	if got := copyLine(b, 80); got != "copying 2/4 Tekken 3 (Track 2).bin 40%" {
 		t.Errorf("a set: %q", got)
+	}
+	// A long name in a narrow column: the count and percent stay whole, the
+	// name loses its middle, so its track stays readable.
+	long := strings.Replace(setsCopying, `copyFile: "Tekken 3 (Track 2).bin"`, `copyFile: "Final Fantasy VII (Disc 1) (Track 02).bin"`, 1)
+	b = containerist.ParseCTN(setsNestBlock("right", "1", long))[0]
+	got := copyLine(b, 39) // the 800-wide nest column: (788-511)/7
+	if !strings.HasPrefix(got, "copying 2/4 ") || !strings.HasSuffix(got, "%") || !strings.Contains(got, "(Track 02).bin") || runeLen(got) > 39 {
+		t.Errorf("a set, narrow: %q", got)
+	}
+	// The 480 tabs panel, (468-244)/7: 16 cells for the name, still whole ends.
+	got = copyLine(b, 32)
+	if !strings.HasPrefix(got, "copying 2/4 ") || !strings.HasSuffix(got, " 40%") || !strings.Contains(got, "02).bin") || runeLen(got) != 32 {
+		t.Errorf("a set, 480: %q", got)
 	}
 }
 

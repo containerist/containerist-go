@@ -565,8 +565,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		items, members := gameRows(list, &note, true)
 		items = unfold(items, &note, members, index, focusRight)
-		applyCopyStatus(b, &note)
 		pr := r.Width - 12
+		applyCopyStatus(b, &note, (pr-px)/7)
 		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
 		switch {
 		case readStringField(b.Fields, "replaceGame") != "":
@@ -673,11 +673,11 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	nestItems = unfold(nestItems, &nestNote, nestMembers, readIntField(b.Fields, "nestIndex"), focus == "nest")
 
 	// Copy progress / outcome goes on the TARGET column.
-	target := &nestNote
+	target, cells := &nestNote, (c3r-c3x)/7
 	if readStringField(b.Fields, "copyFrom") == "nest" {
-		target = &cartNote
+		target, cells = &cartNote, (c2r-c2x)/7
 	}
-	applyCopyStatus(b, target)
+	applyCopyStatus(b, target, cells)
 
 	if rg := readStringField(b.Fields, "replaceGame"); rg != "" {
 		r.drawReplacePanel(img, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line)
@@ -719,14 +719,15 @@ func choiceHint(tabs bool) string {
 	return "<- -> choose  A/Enter confirm  B cancel"
 }
 
-// applyCopyStatus puts the copy progress line (or the last outcome) on note.
-func applyCopyStatus(b containerist.Block, note *listNote) {
+// applyCopyStatus puts the copy progress line (or the last outcome) on note;
+// cells is the column's width in font cells.
+func applyCopyStatus(b containerist.Block, note *listNote, cells int) {
 	if readStringField(b.Fields, "copyActive") != "" {
 		done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
 		if total > 0 {
 			note.frac = float64(done) / float64(total)
 		}
-		note.text = copyLine(b)
+		note.text = copyLine(b, cells)
 		note.bar = true
 	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
 		note.text, note.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
@@ -735,15 +736,19 @@ func applyCopyStatus(b containerist.Block, note *listNote) {
 
 // copyLine is the running copy's status text. A set names the file it is
 // on and its number; the percent is of all the copy's bytes either way, so
-// it never drops back between files.
-func copyLine(b containerist.Block) string {
+// it never drops back between files. A set's line fits cells: the count and
+// percent stay whole and the name loses its middle, keeping most of its end:
+// the track tells the files apart, the start is the set row's name. A
+// one-file line is clipped by the panel, as before.
+func copyLine(b containerist.Block, cells int) string {
 	done, total := readIntField(b.Fields, "copyDone"), readIntField(b.Fields, "copyTotal")
 	pct := 0
 	if total > 0 {
 		pct = done * 100 / total
 	}
 	if n := readIntField(b.Fields, "copyFiles"); n > 1 {
-		return fmt.Sprintf("copying %d/%d %s %d%%", readIntField(b.Fields, "copyFileNo"), n, readStringField(b.Fields, "copyFile"), pct)
+		head, tail := fmt.Sprintf("copying %d/%d ", readIntField(b.Fields, "copyFileNo"), n), fmt.Sprintf(" %d%%", pct)
+		return head + clipKeepEnd(readStringField(b.Fields, "copyFile"), cells-len(head)-len(tail)) + tail
 	}
 	return fmt.Sprintf("copying %s %d%%", readStringField(b.Fields, "copyGame"), pct)
 }
@@ -1951,5 +1956,19 @@ func clipMiddle(s string, n int) string {
 	}
 	keep := n - 3
 	head := (keep*2 + 2) / 3
+	return string(rs[:head]) + "..." + string(rs[len(rs)-(keep-head):])
+}
+
+// clipKeepEnd is clipMiddle weighted to the end: a set's files share their
+// start, so the end ("(Track 02).bin") is what tells them apart. A quarter
+// of the room goes to the head.
+func clipKeepEnd(s string, n int) string {
+	s = ascii(s)
+	rs := []rune(s)
+	if len(rs) <= n || n < 4 {
+		return s
+	}
+	keep := n - 3
+	head := keep / 4
 	return string(rs[:head]) + "..." + string(rs[len(rs)-(keep-head):])
 }
