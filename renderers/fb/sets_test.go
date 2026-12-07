@@ -328,6 +328,32 @@ func TestCopyLine(t *testing.T) {
 	}
 }
 
+// A clipped row keeps its count or "(missing)" whole; a set's file keeps
+// its track.
+func TestClipRow(t *testing.T) {
+	cases := []struct {
+		s      string
+		n      int
+		tail   int
+		member bool
+		want   string
+	}{
+		{"Short.sfc (4 files)", 31, 10, false, "Short.sfc (4 files)"},
+		{"Twisted Metal 2.cue (2 of 3 files)", 31, len(" (2 of 3 files)"), false, "Twisted M....cue (2 of 3 files)"},
+		{"  Twisted Metal 2 (Track 2).bin (missing)", 31, len(" (missing)"), true, "  ... 2 (Track 2).bin (missing)"},
+		{"  Twisted Metal 2 (Track 02).bin (missing)", 28, len(" (missing)"), true, "  ...Track 02).bin (missing)"}, // the 480 tabs panel
+		{"  Twisted Metal 2 (Track 1).bin", 27, 0, true, "  ... Metal 2 (Track 1).bin"},
+		{"Super Mario World - Special Edition.sfc", 20, 0, false, "Super Mario ...n.sfc"},
+		{"A very long name (12 of 13 files)", 16, len(" (12 of 13 files)"), false, "A very lo...les)"}, // no room: clipped whole
+	}
+	for _, c := range cases {
+		got := clipRow(c.s, c.n, c.tail, c.member)
+		if got != c.want || runeLen(got) > c.n {
+			t.Errorf("clipRow(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
+	}
+}
+
 // One PNG golden per case at 480x320 and 1024x600 (testdata/sets/);
 // -update rewrites them. SETS_PNG_DIR=<dir> also writes each there for review.
 func TestSetsGoldens(t *testing.T) {

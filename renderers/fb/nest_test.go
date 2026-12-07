@@ -401,12 +401,25 @@ networks:
 ---
 `
 
-func TestClassicLongNamesUnchanged(t *testing.T) {
-	a := pixHash(render(t, classicLongGamesCTN, 480, 320))
-	b := pixHash(render(t, classicLongWifiCTN, 480, 320))
-	sum := sha256.Sum256([]byte(a + b))
+// The classic game list clips like the nest view's: no name runs past the
+// list's right edge (Width-12).
+func TestClassicLongGameNamesClip(t *testing.T) {
+	img := render(t, classicLongGamesCTN, 480, 320)
+	bg := img.RGBAAt(479, 0)
+	for y := 0; y < 300; y++ { // above the footer
+		for x := 480 - 12; x < 480; x++ {
+			if img.RGBAAt(x, y) != bg {
+				t.Fatalf("drawn at (%d,%d): a long game name runs off the edge", x, y)
+			}
+		}
+	}
+}
+
+// The Wi-Fi list stays unclipped (its "*" and away markers follow the name).
+func TestClassicLongWifiNamesUnchanged(t *testing.T) {
+	sum := sha256.Sum256([]byte(pixHash(render(t, classicLongWifiCTN, 480, 320))))
 	got := hex.EncodeToString(sum[:])
-	const path = "testdata/classic-long.sha256"
+	const path = "testdata/classic-long-wifi.sha256"
 	if *update {
 		os.WriteFile(path, []byte(got+"\n"), 0o644)
 	}
@@ -415,7 +428,7 @@ func TestClassicLongNamesUnchanged(t *testing.T) {
 		t.Fatalf("no golden yet (%v)", err)
 	}
 	if got != strings.TrimSpace(string(want)) {
-		t.Fatal("classic lists with long names changed: clipping must stay nest-only")
+		t.Fatal("the classic Wi-Fi list with long names changed: it stays unclipped")
 	}
 }
 

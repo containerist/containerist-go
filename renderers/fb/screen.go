@@ -582,7 +582,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note)
 		}
 	default: // a game system
-		var note listNote
+		note := listNote{clip: true}
 		items, members := gameRows(asSlice(f["games"]), &note, false)
 		items = unfold(items, &note, members, panelIndex, focusRight)
 		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
@@ -1248,8 +1248,12 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if len(note.both) > 0 {
 			nx = px + 12
 		}
-		if note.clip { // nest view: columns are narrow; the classic list is unclipped
-			name = clipMiddle(name, (pr-nx)/7-2) // the end tells "(Track 01)" from "(Track 02)"
+		if note.clip { // game lists; the Wi-Fi list stays unclipped
+			tail := 0
+			if sl.index < len(note.tail) {
+				tail = note.tail[sl.index]
+			}
+			name = clipRow(name, (pr-nx)/7-2, tail, sl.index < len(note.member) && note.member[sl.index])
 		}
 		r.drawText(img, name, nx, y, c)
 		if away {
@@ -1339,6 +1343,8 @@ func gameRows(list []any, note *listNote, both bool) ([]string, [][]member) {
 		members = append(members, ms)
 		note.dimmed = append(note.dimmed, folder)
 		note.warn = append(note.warn, warn)
+		note.tail = append(note.tail, len(name)-len(fieldStr(g, "name"))) // gameRow's count
+		note.member = append(note.member, false)
 		if both {
 			note.both = append(note.both, fieldStr(g, "both") != "")
 		}
@@ -1357,13 +1363,16 @@ func unfold(items []string, note *listNote, members [][]member, sel int, open bo
 	at := sel + 1
 	var rows []string
 	var warn []bool
+	var tail []int
 	for _, m := range members[sel] {
-		label := "  " + m.name
+		label, t := "  "+m.name, 0
 		if m.missing {
 			label += " (missing)"
+			t = len(" (missing)")
 		}
 		rows = append(rows, label)
 		warn = append(warn, m.missing)
+		tail = append(tail, t)
 	}
 	dimmed := make([]bool, len(rows))
 	for i := range dimmed {
@@ -1371,6 +1380,8 @@ func unfold(items []string, note *listNote, members [][]member, sel int, open bo
 	}
 	note.dimmed = insertAt(note.dimmed, at, dimmed)
 	note.warn = insertAt(note.warn, at, warn)
+	note.tail = insertAt(note.tail, at, tail)
+	note.member = insertAt(note.member, at, dimmed) // all true: every row is a member
 	if len(note.both) > 0 {
 		note.both = insertAt(note.both, at, make([]bool, len(rows)))
 	}
@@ -1404,7 +1415,7 @@ type listNote struct {
 	away        []bool
 	awayText    string // the away marker's text; empty = "not in range"
 	dimmed      []bool
-	clip        bool    // clip names to the column (nest view only)
+	clip        bool    // clip names to the column (game lists)
 	both        []bool  // game exists on both sides (nest view): a mark leading the row
 	bar         bool    // draw a progress bar under the status line
 	frac        float64 // the bar's fill, 0..1
@@ -1413,6 +1424,8 @@ type listNote struct {
 	subLine     bool    // nest view: reserve that line (both columns, so the lists align)
 	sourceOn    bool    // the source's list or tower has focus
 	warn        []bool  // games: amber (an incomplete set, a missing member); the focused selection stays yellow
+	tail        []int   // games: bytes at the row's end kept whole when clipped ("(4 files)", "(missing)")
+	member      []bool  // games: a set's file, clipped keeping its end ("(Track 02).bin")
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
@@ -1957,6 +1970,31 @@ func clipMiddle(s string, n int) string {
 	keep := n - 3
 	head := (keep*2 + 2) / 3
 	return string(rs[:head]) + "..." + string(rs[len(rs)-(keep-head):])
+}
+
+// clipRow clips a game list row to n runes. Its last tail bytes (a count,
+// "(missing)") stay whole and only the name before them is cut: clipMiddle
+// for a game; a set's file (member) sits under its set's row, which names
+// the start, so it keeps its indent and its end ("  ...(Track 02).bin").
+func clipRow(s string, n, tail int, member bool) string {
+	if len([]rune(ascii(s))) <= n {
+		return ascii(s)
+	}
+	clip := clipMiddle
+	if member {
+		clip = func(s string, n int) string {
+			ind := len(s) - len(strings.TrimLeft(s, " "))
+			rs := []rune(ascii(s[ind:]))
+			if n-ind < 4 || len(rs) <= n-ind {
+				return ascii(s)
+			}
+			return s[:ind] + "..." + string(rs[len(rs)-(n-ind-3):])
+		}
+	}
+	if tail <= 0 || tail >= len(s) || n-tail < 4 {
+		return clip(s, n)
+	}
+	return clip(s[:len(s)-tail], n-tail) + s[len(s)-tail:]
 }
 
 // clipKeepEnd is clipMiddle weighted to the end: a set's files share their
