@@ -143,6 +143,10 @@
 //	copyFile / copyFileNo / copyFiles  a set's copy: the file it is on and its
 //	                         number of copyFiles (only while it runs, copyFiles > 1)
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
+//	deleteGame / deleteSide / deleteFiles / deleteCursor  the DELETE? dialog over
+//	                         the list it deletes from: side "cart" | "stash", a
+//	                         set's files besides its index (absent = a lone game),
+//	                         0 = Delete, 1 = Cancel
 //	focus           also "nest" (nest list) | "tabs"
 //	depotName       string   what the depot is called on screen: "STASH" | "NEST"
 //	                         (the producer names it; empty → "NEST", older producers)
@@ -580,6 +584,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		switch {
 		case readStringField(b.Fields, "replaceGame") != "":
 			r.drawReplacePanel(img, readStringField(b.Fields, "replaceGame"), readIntField(b.Fields, "replaceCursor"), px, pr, panelTop, muted, line)
+		case readStringField(b.Fields, "deleteGame") != "":
+			r.drawDeleteFields(img, b, px, pr, panelTop, muted, line)
 		case nestSide && (offline || loading):
 			word := strings.ToLower(depotLabel(b))
 			msg := word + " offline"
@@ -594,7 +600,13 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		note := listNote{clip: true}
 		items, members := gameRows(asSlice(f["games"]), &note, false)
 		items = unfold(items, &note, members, panelIndex, focusRight)
-		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		pr := r.Width - 12
+		applyCopyStatus(b, &note, (pr-px)/7) // no depot: only a delete's outcome
+		if readStringField(b.Fields, "deleteGame") != "" {
+			r.drawDeleteFields(img, b, px, pr, panelTop, muted, line)
+			break
+		}
+		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, pr, panelTop, muted, line, note.lifted(lift))
 	}
 	footerRight := r.Width - 12
 	if hintRow {
@@ -688,12 +700,18 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	}
 	applyCopyStatus(b, target, cells)
 
+	deleting := readStringField(b.Fields, "deleteGame") != ""
+	stashDelete := deleting && readStringField(b.Fields, "deleteSide") == "stash"
 	if rg := readStringField(b.Fields, "replaceGame"); rg != "" {
 		r.drawReplacePanel(img, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line)
+	} else if deleting && !stashDelete {
+		r.drawDeleteFields(img, b, c2x, c2r, panelTop, muted, line)
 	} else {
 		r.drawPanelList(img, title, cartItems, readIntField(b.Fields, "panelIndex"), focus == "right", c2x, c2r, panelTop, muted, line, cartNote)
 	}
-	if offline || loading {
+	if stashDelete {
+		r.drawDeleteFields(img, b, c3x, c3r, panelTop, muted, line)
+	} else if offline || loading {
 		// the message replaces the nest list, centred in column 3
 		word := strings.ToLower(depot)
 		msg := word + " offline"
@@ -820,6 +838,40 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 	r.drawText(img, "with another size.", px, y+44, muted)
 	by := y + 80
 	for i, label := range []string{"Replace", "Cancel"} {
+		bx := px + i*76 // two 70px buttons fit a 152px column
+		bg, fg := line, r.Foreground
+		if i == cursor {
+			bg, fg = r.Accent, r.OnAccent
+		}
+		draw.Draw(img, image.Rect(bx, by-14, bx+70, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
+		r.drawText(img, label, bx+(70-len(label)*7)/2, by+2, fg)
+	}
+}
+
+// drawDeleteFields draws the DELETE? dialog from the block's delete fields.
+func (r *Renderer) drawDeleteFields(img *image.RGBA, b containerist.Block, px, pr, panelTop int, muted, line color.Color) {
+	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteSide"), readIntField(b.Fields, "deleteFiles"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line)
+}
+
+// drawDeletePanel asks before deleting a game from the cartridge or the
+// stash, drawn like drawReplacePanel: the game, where from, a set's other
+// files, then [Delete] [Cancel], the cursor's button in yellow.
+func (r *Renderer) drawDeletePanel(img *image.RGBA, game, side string, files, cursor, px, pr, panelTop int, muted, line color.Color) {
+	r.drawTextLarge(img, "DELETE?", px, panelTop+18, r.Accent)
+	hline(img, px, pr, panelTop+27, r.Foreground)
+	cols := (pr - px) / 7
+	y := panelTop + 52
+	r.drawText(img, clipMiddle(game, cols), px, y, r.Foreground)
+	from := "from the cartridge"
+	if side == "stash" {
+		from = "from the stash"
+	}
+	r.drawText(img, from, px, y+22, muted)
+	if files > 0 {
+		r.drawText(img, fmt.Sprintf("and its %d files", files), px, y+44, muted)
+	}
+	by := y + 80
+	for i, label := range []string{"Delete", "Cancel"} {
 		bx := px + i*76 // two 70px buttons fit a 152px column
 		bg, fg := line, r.Foreground
 		if i == cursor {
