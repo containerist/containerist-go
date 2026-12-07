@@ -853,6 +853,14 @@ func (r *Renderer) drawDeleteFields(img *image.RGBA, b containerist.Block, px, p
 	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteSide"), readIntField(b.Fields, "deleteFiles"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line)
 }
 
+// deleteFilesLine is the delete dialog's line for a set's other files.
+func deleteFilesLine(files int) string {
+	if files == 1 {
+		return "and its 1 file"
+	}
+	return fmt.Sprintf("and its %d files", files)
+}
+
 // drawDeletePanel asks before deleting a game from the cartridge or the
 // stash, drawn like drawReplacePanel: the game, where from, a set's other
 // files, then [Delete] [Cancel], the cursor's button in yellow.
@@ -868,7 +876,7 @@ func (r *Renderer) drawDeletePanel(img *image.RGBA, game, side string, files, cu
 	}
 	r.drawText(img, from, px, y+22, muted)
 	if files > 0 {
-		r.drawText(img, fmt.Sprintf("and its %d files", files), px, y+44, muted)
+		r.drawText(img, deleteFilesLine(files), px, y+44, muted)
 	}
 	by := y + 80
 	for i, label := range []string{"Delete", "Cancel"} {

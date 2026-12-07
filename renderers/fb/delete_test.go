@@ -155,3 +155,12 @@ func TestClassicListShowsTheDeleteOutcome(t *testing.T) {
 		t.Fatal("red on the plain classic list")
 	}
 }
+
+// "and its 1 file" for one, "and its N files" otherwise.
+func TestDeleteFilesLine(t *testing.T) {
+	for n, want := range map[int]string{1: "and its 1 file", 2: "and its 2 files", 3: "and its 3 files"} {
+		if got := deleteFilesLine(n); got != want {
+			t.Errorf("deleteFilesLine(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
