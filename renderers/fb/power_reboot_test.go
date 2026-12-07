@@ -26,7 +26,7 @@ choiceSubject: "Power off or reboot the RooK?"
 choiceText: "The screen goes dark when done."
 choiceCursor: 1
 choiceButtons:
-  - label: "Power off"
+  - label: "Off"
   - label: "Reboot"
   - label: "Cancel"
 `
@@ -104,16 +104,16 @@ func TestPowerRebootPanelStates(t *testing.T) {
 	}
 }
 
-// The three-button dialog is the generic choice panel: the cursor on
-// Reboot fills Reboot, not Power off or Cancel.
+// The three-button dialog (Off, Reboot, Cancel) is the generic choice panel:
+// the cursor on Reboot fills Reboot, not Off or Cancel.
 func TestPowerRebootDialogFillsReboot(t *testing.T) {
 	accent := color.RGBAModel.Convert(New().Accent).(color.RGBA)
 	img := renderBG(t, powerRebootCases[1].ctn, 800, 480)
 	// Buttons at y=130 from x=244 (see TestPowerOffDialogUsesTheChoicePanel):
-	// "Power off" 91 wide, then 12 gap, "Reboot" 6*7+28 = 70, 12, Cancel.
-	reboot := 244 + 91 + 12
+	// "Off" 3*7+28 = 49 wide, then 12 gap, "Reboot" 6*7+28 = 70, 12, Cancel 70.
+	reboot := 244 + 49 + 12
 	if img.RGBAAt(244+2, 132) == accent {
-		t.Fatal("Power off filled with the cursor on Reboot")
+		t.Fatal("Off filled with the cursor on Reboot")
 	}
 	if got := img.RGBAAt(reboot+2, 132); got != accent {
 		t.Fatalf("Reboot is not accent-filled: %v", got)
