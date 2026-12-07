@@ -8,7 +8,7 @@
 //
 //	selected        string   focused floor id: "home" | <system name> |
 //	                         "os" | "os:connect" | "os:wifi" | "os:nest" | "os:clone" | "os:extras" |
-//	                         "os:reboot" | "os:poweroff" | "os:eject"
+//	                         "os:poweroff" | "os:eject"
 //	focus           string   "left" (tower) | "right" (panel)
 //	panelIndex      int      selected item index within the right panel
 //	name            string   the GAMES header label: "games" (a role, not the name)
@@ -72,8 +72,8 @@
 //	choiceButtons[] {label}  dialog buttons, left to right (Cancel last); the
 //	                         dialog is open when this is non-empty
 //	choiceCursor    int      selected button index
-//	                         (the choice fields also carry the os:reboot and
-//	                         os:poweroff confirms)
+//	                         (the choice fields also carry the os:poweroff confirm,
+//	                         with a Reboot button where the backend can)
 //	extras[]        {name}   right panel when "os:extras" is selected: the
 //	                         Extras items (exit to shell, restart in cartridge mode)
 //	restarting      flag     os:extras: the restart in cartridge mode was confirmed
@@ -86,9 +86,9 @@
 //	settingsDirty   flag     RAM mode: settings changed and not saved to the
 //	                         cartridge → "Settings: not saved" line
 //	poweringOff     flag     os:poweroff: the shutdown was confirmed
-//	powerMsg        string   os:poweroff: a failed shutdown's error
-//	rebooting       flag     os:reboot: the reboot was confirmed
-//	rebootMsg       string   os:reboot: a failed reboot's error
+//	rebooting       flag     os:poweroff: the dialog's Reboot was confirmed
+//	canReboot       flag     os:poweroff: the backend can reboot (the panel says so)
+//	powerMsg        string   os:poweroff: a failed shutdown's or reboot's error
 //	split           flag     the backend can swap cartridges: GAMES and SYSTEM
 //	                         are drawn as two blocks with a gap between
 //	cartState       string   mounted | unmounted | released | absent | busy | self
@@ -499,20 +499,13 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note = listNote{text: "Restarting in cartridge mode..."}
 		}
 		r.drawPanelList(img, "EXTRAS", strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
-	case selected == "os:reboot":
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
-		r.drawRebootPanel(img, readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "rebootMsg"), px, panelTop, muted)
 	case selected == "os:poweroff":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		r.drawPowerPanel(img, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
+		r.drawPowerPanel(img, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
 	case selected == "os:eject":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
@@ -1745,11 +1738,17 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 }
 
 // drawPowerPanel renders the "Power off" view: → asks to shut the RooK
-// down. Once confirmed (going) it says what happens next; msg is a failed
-// shutdown's error, in red.
-func (r *Renderer) drawPowerPanel(img *image.RGBA, going bool, msg string, px, panelTop int, muted color.Color) {
+// down (or reboot it, when canReboot). Once confirmed (going, rebooting) it
+// says what happens next; msg is a failed shutdown's or reboot's error, in red.
+func (r *Renderer) drawPowerPanel(img *image.RGBA, going, rebooting, canReboot bool, msg string, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
 	y := panelTop + 46
+	if rebooting {
+		r.drawTextLarge(img, "REBOOTING", px, panelTop+18, r.Accent)
+		hline(img, px, right, panelTop+27, r.Foreground)
+		r.drawText(img, "The screen comes back by itself.", px, y, r.Foreground)
+		return
+	}
 	if going {
 		r.drawTextLarge(img, "POWERING OFF", px, panelTop+18, r.Accent)
 		hline(img, px, right, panelTop+27, r.Foreground)
@@ -1760,33 +1759,15 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, going bool, msg string, px, p
 	}
 	r.drawTextLarge(img, "POWER OFF", px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
-	r.drawText(img, "Press > to shut down the RooK.", px, y, r.Foreground)
+	ask := "Press > to shut down the RooK."
+	if canReboot {
+		ask = "Press > to power off or reboot."
+	}
+	r.drawText(img, ask, px, y, r.Foreground)
 	y += 28
 	r.drawText(img, "Pull the cartridge only once", px, y, muted)
 	y += 18
 	r.drawText(img, "the screen is dark.", px, y, muted)
-	if msg != "" {
-		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
-	}
-}
-
-// drawRebootPanel renders the "Reboot" view: → asks to restart the RooK.
-// Once confirmed (going) it says the screen comes back; msg is a failed
-// reboot's error, in red.
-func (r *Renderer) drawRebootPanel(img *image.RGBA, going bool, msg string, px, panelTop int, muted color.Color) {
-	right := r.Width - 12
-	y := panelTop + 46
-	if going {
-		r.drawTextLarge(img, "REBOOTING", px, panelTop+18, r.Accent)
-		hline(img, px, right, panelTop+27, r.Foreground)
-		r.drawText(img, "The screen comes back by itself.", px, y, r.Foreground)
-		return
-	}
-	r.drawTextLarge(img, "REBOOT", px, panelTop+18, r.Accent)
-	hline(img, px, right, panelTop+27, r.Foreground)
-	r.drawText(img, "Press > to restart the RooK.", px, y, r.Foreground)
-	y += 28
-	r.drawText(img, "It comes back in a minute.", px, y, muted)
 	if msg != "" {
 		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
 	}
