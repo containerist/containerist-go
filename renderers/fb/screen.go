@@ -462,6 +462,12 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	px := 244
 	panelTop := top - 12
 	hintRow := false // the panel draws its key hint on the footer line (from px on)
+	// The footer wraps a part into the panel column at narrow widths: the
+	// panel's status line then sits a line higher (listNote.lift).
+	lift := 0
+	if r.drawWifiFooter(nil, b, tx, r.Width-12, px, towerBot, muted) {
+		lift = 16
+	}
 	switch {
 	case selected == "os":
 		r.drawSystemPanel(img, b, px, panelTop, muted, line)
@@ -489,7 +495,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "restarting") != "" {
 			note = listNote{text: "Restarting in cartridge mode..."}
 		}
-		r.drawPanelList(img, "EXTRAS", strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, "EXTRAS", strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case selected == "os:poweroff":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
@@ -530,7 +536,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 			note.currentText = append(note.currentText, readStringField(n, "currentText"))
 		}
-		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true
@@ -555,7 +561,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
-		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case nestData && selected != "":
 		// tabs on a game floor: the current side's list in the one panel
 		note := listNote{clip: true}
@@ -579,13 +585,13 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			}
 			r.drawText(img, msg, px+(pr-px-len(msg)*7)/2, r.Height/2, muted)
 		default:
-			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note)
+			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note.lifted(lift))
 		}
 	default: // a game system
 		note := listNote{clip: true}
 		items, members := gameRows(asSlice(f["games"]), &note, false)
 		items = unfold(items, &note, members, panelIndex, focusRight)
-		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note)
+		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	}
 	footerRight := r.Width - 12
 	if hintRow {
@@ -732,6 +738,7 @@ func applyCopyStatus(b containerist.Block, note *listNote, cells int) {
 	} else if msg := readStringField(b.Fields, "copyMsg"); msg != "" {
 		note.text, note.err = msg, readStringField(b.Fields, "copyMsgErr") != ""
 	}
+	note.textName = readStringField(b.Fields, "copyGame")
 }
 
 // copyLine is the running copy's status text. A set names the file it is
@@ -1054,8 +1061,16 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 // cartridgeFooter), and with a stashFree "  ·  Stash: <room> free"; right is where that must end — the canvas edge, or the
 // panel's left edge while a dialog draws its key hint on this line. When it
 // doesn't fit there, it takes the line above, but only clear of the tower
-// (towerBot); otherwise it is left out for that frame.
-func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right, panelX, towerBot int, muted color.Color) {
+// (towerBot); otherwise it is left out for that frame. It reports whether
+// a line above the footer's own reaches into the panel column (panelX on):
+// the panel's status line must then sit higher. A nil img lays it out
+// without drawing (footerLift).
+func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, right, panelX, towerBot int, muted color.Color) (inPanel bool) {
+	text := func(s string, x, y int, c color.Color) {
+		if img != nil {
+			r.drawText(img, s, x, y, c)
+		}
+	}
 	wy := r.Height - 12
 	upSSID := readStringField(b.Fields, "ssid")
 	upConnected := readStringField(b.Fields, "connected") != ""
@@ -1080,8 +1095,8 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 		label = "Hotspot:"
 		val = hsSSID + " (waiting)"
 	}
-	r.drawText(img, label, x, wy, muted)
-	r.drawText(img, val, x+(len(label)+1)*7, wy, valColor)
+	text(label, x, wy, muted)
+	text(val, x+(len(label)+1)*7, wy, valColor)
 
 	// The cartridge state, then the stash's room, follow on the same line,
 	// each after a dot. A part that doesn't fit the canvas (narrow screens,
@@ -1109,11 +1124,12 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 				}
 			}
 		} else {
-			r.drawText(img, sep, cx, cy, muted)
+			text(sep, cx, cy, muted)
 			cx += runeLen(sep) * 7
 		}
-		r.drawText(img, plabel, cx, cy, muted)
-		r.drawText(img, pval, cx+(len(plabel)+1)*7, cy, pcolor)
+		text(plabel, cx, cy, muted)
+		text(pval, cx+(len(plabel)+1)*7, cy, pcolor)
+		inPanel = inPanel || cy < wy && cx+w > panelX
 		cx += w
 		return true
 	}
@@ -1123,6 +1139,7 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 	if stash != "" {
 		part("Stash:", stash+" free", r.Accent)
 	}
+	return inPanel
 }
 
 // cartridgeFooter maps the block's cartState to the footer's cartridge text
@@ -1188,18 +1205,28 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 	// The status line (Wi-Fi / nest outcome, copy progress) sits at the
 	// bottom of the column, under a rule, clear of the footer line. The nest
 	// view reserves its room even when empty, so the list never jumps.
+	// A long outcome takes two lines, the upper one above the usual line, so
+	// the bottom edge stays put (outcomeLines).
 	bottom := r.Height - 12
 	if note.text != "" || note.source != "" {
 		bottom = r.Height - 60
 	}
+	lines := []string{clipAround(note.text, note.textName, (pr-px)/7)}
+	if !note.bar {
+		lines = outcomeLines(note.text, note.textName, (pr-px)/7)
+	}
+	up := (len(lines) - 1) * 14
 	if note.text != "" {
-		sy := r.Height - 38
-		hline(img, px, pr, sy-18, line)
+		bottom -= up + note.lift
+		sy := r.Height - 38 - note.lift // the last line; the bar under it
+		hline(img, px, pr, sy-18-up, line)
 		c := r.Accent
 		if note.err {
 			c = errorRed
 		}
-		r.drawText(img, clipText(note.text, (pr-px)/7), px, sy, c)
+		for i, l := range lines {
+			r.drawText(img, l, px, sy-up+i*14, c)
+		}
 		if note.bar {
 			w := pr - px
 			filled := int(float64(w) * note.frac)
@@ -1426,6 +1453,14 @@ type listNote struct {
 	warn        []bool  // games: amber (an incomplete set, a missing member); the focused selection stays yellow
 	tail        []int   // games: bytes at the row's end kept whole when clipped ("(4 files)", "(missing)")
 	member      []bool  // games: a set's file, clipped keeping its end ("(Track 02).bin")
+	textName    string  // the game named in text: the part a clip shortens (clipAround)
+	lift        int     // px the status line moves up: the footer wrapped into the column
+}
+
+// lifted is n with its status line lift px higher.
+func (n listNote) lifted(lift int) listNote {
+	n.lift = lift
+	return n
 }
 
 var errorRed = color.RGBA{0xff, 0x5c, 0x5c, 0xff}
@@ -1970,6 +2005,48 @@ func clipMiddle(s string, n int) string {
 	keep := n - 3
 	head := (keep*2 + 2) / 3
 	return string(rs[:head]) + "..." + string(rs[len(rs)-(keep-head):])
+}
+
+// clipAround fits a status line s into n runes by shortening the game name
+// in it (clipMiddle) and keeping the words around it whole: what happened
+// is at the ends ("copied ...", "... copy stopped after 2 of 4 files"). A
+// line without the name, or with no room left for it, is cut from the end
+// (clipText).
+func clipAround(s, name string, n int) string {
+	s, name = ascii(s), ascii(name)
+	if runeLen(s) <= n {
+		return s
+	}
+	i := strings.Index(s, name)
+	if name == "" || i < 0 {
+		return clipText(s, n)
+	}
+	before, after := s[:i], s[i+len(name):]
+	room := n - runeLen(before) - runeLen(after)
+	if room < 4 {
+		return clipText(s, n)
+	}
+	return before + clipMiddle(name, room) + after
+}
+
+// outcomeLines lays out an outcome s in n cells: one line when it fits;
+// else two, split after the game's name: what leads up to it and the name
+// (shortened in the middle), then the rest ("copied Destruction De...cue" /
+// "(14 files) to stash"). The second line is cut from the end if it must
+// be. Without the name, or nothing after it: one line (clipAround).
+func outcomeLines(s, name string, n int) []string {
+	s, name = ascii(s), ascii(name)
+	i := strings.Index(s, name)
+	if runeLen(s) <= n || name == "" || i < 0 {
+		return []string{clipAround(s, name, n)}
+	}
+	before := s[:i]
+	rest := strings.TrimLeft(strings.TrimPrefix(s[i+len(name):], ":"), " ,")
+	room := n - runeLen(before)
+	if rest == "" || room < 4 {
+		return []string{clipAround(s, name, n)}
+	}
+	return []string{before + clipMiddle(name, room), clipText(rest, n)}
 }
 
 // clipRow clips a game list row to n runes. Its last tail bytes (a count,

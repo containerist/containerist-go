@@ -112,6 +112,19 @@ copyDone: 40
 copyTotal: 100
 `
 
+// setsStopped and setsCopied are long outcomes: two lines, split after the
+// game's name (outcomeLines).
+const setsStopped = `copyFrom: "cart"
+copyGame: "Destruction Derby Raw (Europe).cue"
+copyMsg: "Destruction Derby Raw (Europe).cue: stash offline, stopped: 2 of 14"
+copyMsgErr: 1
+`
+
+const setsCopied = `copyFrom: "cart"
+copyGame: "Destruction Derby Raw (Europe).cue"
+copyMsg: "copied Destruction Derby Raw (Europe).cue (14 files) to stash"
+`
+
 // dropMembers removes every members list (and its rows) from a fixture:
 // the same rows, nothing to unfold.
 func dropMembers(ctn string) string {
@@ -301,6 +314,57 @@ func TestIncompleteRowIsAmber(t *testing.T) {
 	}
 }
 
+// An outcome line keeps its words whole and shortens the game's name in it:
+// what happened is at the ends ("copied ...", "... stopped after 2 of 4 files").
+func TestClipAround(t *testing.T) {
+	game := "Destruction Derby Raw (Europe).cue"
+	cases := []struct {
+		s, name    string
+		n          int
+		start, end string // the words that must stay whole
+	}{
+		{"copied Short.sfc to nest", "Short.sfc", 39, "copied Short.sfc to nest", ""},
+		{"copied " + game + " (14 files) to stash", game, 39, "copied Destr", ".cue (14 files) to stash"},
+		{game + ": nest offline, copy stopped after 2 of 14 files", game, 56, "Des", ": nest offline, copy stopped after 2 of 14 files"},
+		{"copying " + game + " 37%", game, 32, "copying Destr", " 37%"},
+		// the name isn't in it: cut from the end, as before
+		{"could not copy Other.cue: its file list could not be read", game, 30, "could not copy Other.cue: i", "..."},
+	}
+	for _, c := range cases {
+		got := clipAround(c.s, c.name, c.n)
+		if runeLen(got) > c.n || !strings.HasPrefix(got, c.start) || !strings.HasSuffix(got, c.end) {
+			t.Errorf("clipAround(%q, %d) = %q (%d runes): want %q ... %q", c.s, c.n, got, runeLen(got), c.start, c.end)
+		}
+	}
+}
+
+// A long outcome splits after the game's name; a short one stays one line.
+func TestOutcomeLines(t *testing.T) {
+	game := "Destruction Derby Raw (Europe).cue"
+	cases := []struct {
+		s, name string
+		n       int
+		want    []string
+	}{
+		{"copied Short.sfc to nest", "Short.sfc", 32, []string{"copied Short.sfc to nest"}},
+		{game + ": stash offline, stopped: 2 of 14", game, 32, []string{"Destruction Derby Ra...rope).cue", "stash offline, stopped: 2 of 14"}},
+		{"copied " + game + " (14 files) to stash", game, 32, []string{"copied Destruction Der...pe).cue", "(14 files) to stash"}},
+		{game + ": stash offline, stopped: 2 of 14", game, 55, []string{game, "stash offline, stopped: 2 of 14"}},
+		{"could not copy Other.cue: its file list could not be read", game, 32, []string{"could not copy Other.cue: its..."}},
+	}
+	for _, c := range cases {
+		got := outcomeLines(c.s, c.name, c.n)
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("outcomeLines(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
+		for _, l := range got {
+			if runeLen(l) > c.n {
+				t.Errorf("outcomeLines(%q, %d): %q is longer than %d", c.s, c.n, l, c.n)
+			}
+		}
+	}
+}
+
 func TestCopyLine(t *testing.T) {
 	b := containerist.ParseCTN(nestCTN)[0]
 	if got := copyLine(b, 80); got != "copying Super Metroid.sfc 50%" {
@@ -364,6 +428,10 @@ func TestSetsGoldens(t *testing.T) {
 		{"classic-sets-incomplete-open", setsBlock("right", "2")},
 		{"nest-sets-open", setsNestBlock("right", "1", "")},
 		{"nest-sets-copying", setsNestBlock("right", "1", setsCopying)},
+		{"nest-sets-stopped", setsNestBlock("right", "1", setsStopped)},
+		{"nest-sets-copied", setsNestBlock("right", "1", setsCopied)},
+		// at 480 the footer wraps its stash part into the column: the outcome moves up
+		{"nest-sets-copied-footer", setsNestBlock("right", "1", setsCopied+"cartState: \"mounted\"\nstashFree: \"180.7 GB\"\n")},
 	}
 	for _, sz := range []struct {
 		prefix string
