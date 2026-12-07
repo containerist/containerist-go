@@ -78,6 +78,10 @@
 //	                         selected; saved → "name *", away → dimmed "not found",
 //	                         current (the connected nest) → tagged "connected", or
 //	                         with currentText (e.g. "active") that text
+//	panelTitle      string   the list panels' title (os:wifi, os:nest, os:extras; absent →
+//	                         "WI-FI" / "NEST" / "EXTRAS")
+//	nestAwayText / nestConnectedText   os:nest: the away mark ("not found") and the
+//	                         connected tag ("connected"); absent → the renderer's own
 //	nestMsg / nestMsgErr       last on-screen nest change's outcome (os:nest)
 //	choiceTitle / choiceSubject / choiceTag / choiceText   the os:nest dialog:
 //	                         heading, the nest's label, its tag ("connected" |
@@ -544,7 +548,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "restarting") != "" {
 			note = listNote{text: "Restarting in cartridge mode..."}
 		}
-		r.drawPanelList(img, "EXTRAS", strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "EXTRAS"), strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case selected == "os:poweroff":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
@@ -570,7 +574,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "", awayText: "not found"}
+		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "",
+			awayText: orStr(readStringField(b.Fields, "nestAwayText"), "not found"), currentTag: readStringField(b.Fields, "nestConnectedText"), emptyText: readStringField(b.Fields, "emptyText")}
 		// Clip names so " *" plus the longest suffix (" - connected" / "  not found")
 		// still fits the panel. The current tag follows the row, not the name:
 		// two nests may share a name.
@@ -585,7 +590,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 			note.currentText = append(note.currentText, readStringField(n, "currentText"))
 		}
-		r.drawPanelList(img, "NEST", names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "NEST"), names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case selected == "os:wifi":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true
@@ -611,7 +616,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
-		r.drawPanelList(img, "WI-FI", strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "WI-FI"), strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
 	case nestData && selected != "":
 		// tabs on a game floor: the current side's list in the one panel
 		note := listNote{clip: true}

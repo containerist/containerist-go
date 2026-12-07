@@ -423,6 +423,14 @@ func (r *Renderer) encode(img *image.RGBA) Response {
 	}
 }
 
+// orStr is s, or fallback when the producer sent none.
+func orStr(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
 func readStringField(fields any, key string) string {
 	m, ok := fields.(map[string]any)
 	if !ok {
