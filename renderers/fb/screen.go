@@ -61,6 +61,19 @@
 //	                         SSID and the .local URL (no QR)
 //	connectUrlAlt   string   wifi: the same address by IP, drawn muted under connectUrl
 //	osName / osSummary                     SYSTEM-root info panel ("os")
+//	systemLabel     string   the SYSTEM header and the landing's title (absent → "SYSTEM")
+//	osLabel / osNameDefault  the landing's "OS:" and the name shown when osName is empty
+//	modeLine        string   the landing's mode line, its fallback included (absent →
+//	                         mode + " (RAM mode failed: " + modeFallback + ")")
+//	settingsNote    string   the line settingsDirty draws
+//	connectTitle / connectWordJoin / connectWordBrowse / connectWordScan /
+//	connectWordOnWifi / connectWordOr / connectWordNone   the connect panel's
+//	                         words for its connectMode
+//	wifiAwayText / wifiConnectedText / emptyText   os:wifi: the list's marks
+//	                         ("not in range", "connected", "(empty)")
+//	disconnectTitle / disconnectTag / disconnectLines[] {text} / disconnectButtons[] {label}
+//	knownTitle / knownTag / knownLines[] {text} / knownButtons[] {label}   the two
+//	                         Wi-Fi dialogs' words (each absent one → the renderer's own)
 //	nests[]         {name, saved, away, current, currentText}  right panel when "os:nest" is
 //	                         selected; saved → "name *", away → dimmed "not found",
 //	                         current (the connected nest) → tagged "connected", or
@@ -89,6 +102,9 @@
 //	rebooting       flag     os:poweroff: the dialog's Reboot was confirmed
 //	canReboot       flag     os:poweroff: the backend can reboot (the panel says so)
 //	powerMsg        string   os:poweroff: a failed shutdown's or reboot's error
+//	powerTitle / powerLines[] {text}  os:poweroff: the panel's words for its
+//	                         state (idle: the first line, then the rest muted;
+//	                         powering off / rebooting: one under the other)
 //	split           flag     the backend can swap cartridges: GAMES and SYSTEM
 //	                         are drawn as two blocks with a gap between
 //	status[]        {label, value, active}  the footer's words, in order: the
@@ -103,6 +119,8 @@
 //	                         are in status)
 //	osDetail        string   SYSTEM landing ("os"), when swappable: size + partitions
 //	ejectMsg / ejectMsgErr     os:eject: the last eject's outcome; err → red
+//	ejectTitle / ejectLines[] {text}  os:eject: the panel's words for its state
+//	                         (absent → the renderer's own, by cartState)
 //	                         (the choice fields also carry the os:eject confirm)
 //	clonePhase      string   os:clone (clone.go): "idle" | "reading" | "writing" | "growing" |
 //	                         "ids" | "naming" | "checking" | "done" | "unverified" | "error" | "stuck"
@@ -369,6 +387,22 @@ func buildTowerRows(selected, gamesLabel string, systems, osItems []towerFloor, 
 	return rows
 }
 
+// labelSystem names the SYSTEM header with the producer's systemLabel (as
+// given; absent → "SYSTEM"). It is every header after the first row (the
+// GAMES header or tab).
+func labelSystem(rows []towerRow, b containerist.Block) []towerRow {
+	label := readStringField(b.Fields, "systemLabel")
+	if label == "" {
+		return rows
+	}
+	for i := 1; i < len(rows); i++ {
+		if rows[i].kind == kHeader {
+			rows[i].label = label
+		}
+	}
+	return rows
+}
+
 // drawScreenSystems renders the "cartridge tower" screen: systems as
 // stacked floors of the cartridge (selected one highlighted) on the
 // left, and the selected system's games in a side panel on the right.
@@ -429,7 +463,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		osItems = append(osItems, towerFloor{ID: mstr(it, "id"), Label: mstr(it, "label"), Missing: mstr(it, "disabled") != ""})
 	}
 	split := readStringField(b.Fields, "split") != ""
-	rows := buildTowerRows(selected, gamesLabel, systems, osItems, split)
+	rows := labelSystem(buildTowerRows(selected, gamesLabel, systems, osItems, split), b)
 
 	tx := 20
 	floorH := floorHeight(r.Height)
@@ -517,14 +551,14 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		r.drawPowerPanel(img, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
+		r.drawPowerPanel(img, b, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
 	case selected == "os:eject":
 		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
 			hintRow = true
 			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		r.drawEjectPanel(img, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), px, panelTop, muted)
+		r.drawEjectPanel(img, b, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), px, panelTop, muted)
 	case selected == "os:nest":
 		if readStringField(b.Fields, "entry") != "" {
 			hintRow = true
@@ -560,15 +594,16 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
 			hintRow = true
-			r.drawDisconnectPanel(img, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			r.drawDisconnectPanel(img, b, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
 		if ks := readStringField(b.Fields, "knownSsid"); ks != "" {
 			hintRow = true
-			r.drawKnownPanel(img, ks, readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
+			r.drawKnownPanel(img, b, ks, readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
 			break
 		}
-		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != ""}
+		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != "",
+			awayText: readStringField(b.Fields, "wifiAwayText"), currentTag: readStringField(b.Fields, "wifiConnectedText"), emptyText: readStringField(b.Fields, "emptyText")}
 		for _, n := range asSlice(f["networks"]) {
 			note.saved = append(note.saved, fieldSet(n, "saved"))
 			note.away = append(note.away, fieldSet(n, "away"))
@@ -673,7 +708,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	if gamesLabel == "" {
 		gamesLabel = "GAMES"
 	}
-	rows := buildTowerRows(selected, gamesLabel, linkedFloors(b), nil, false)
+	rows := labelSystem(buildTowerRows(selected, gamesLabel, linkedFloors(b), nil, false), b)
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
@@ -1259,7 +1294,11 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 	}
 	if len(items) == 0 {
-		r.drawText(img, "(empty)", px, top, muted)
+		empty := note.emptyText
+		if empty == "" {
+			empty = "(empty)"
+		}
+		r.drawText(img, empty, px, top, muted)
 		return
 	}
 	const rowH = 22
@@ -1318,7 +1357,10 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			// The joined network: " - connected" right after its name.
 			tx := nx + (len(items[sl.index])+1)*7
 			hline(img, tx, tx+7, y-4, c) // a dash in the name's colour (the font has no em dash)
-			tag := "connected"
+			tag := note.currentTag
+			if tag == "" {
+				tag = "connected"
+			}
 			if sl.index < len(note.currentText) && note.currentText[sl.index] != "" {
 				tag = note.currentText[sl.index]
 			}
@@ -1465,6 +1507,8 @@ type listNote struct {
 	saved       []bool
 	away        []bool
 	awayText    string // the away marker's text; empty = "not in range"
+	currentTag  string // the current row's tag; empty = "connected" (nest: currentText per row wins)
+	emptyText   string // an empty list's line; empty = "(empty)"
 	dimmed      []bool
 	clip        bool    // clip names to the column (game lists)
 	both        []bool  // game exists on both sides (nest view): a mark leading the row
@@ -1591,83 +1635,110 @@ func (r *Renderer) drawKeyboardPanel(img *image.RGBA, b containerist.Block, keys
 	r.drawText(img, clipText(fieldOr(b, "entryHint", "A/Enter type  B/Bksp delete  Start join"), width/7), px, hintY, muted)
 }
 
-// drawDisconnectPanel asks before leaving the joined network: the rook is
-// single-radio, so disconnecting switches it back to its own hotspot.
-// Two buttons; cursor 0 = Disconnect, 1 = Cancel.
-func (r *Renderer) drawDisconnectPanel(img *image.RGBA, ssid, hotspot string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
-	right := r.Width - 12
-	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
-	hline(img, px, right, panelTop+27, r.Foreground)
-
-	y := panelTop + 46
-	ssid = clipText(ssid, (right-px)/7-12)
-	r.drawText(img, ssid, px, y, r.Foreground)
-	tx := px + (len(ssid)+1)*7
-	hline(img, tx, tx+7, y-4, r.Foreground)
-	r.drawText(img, "connected", tx+14, y, r.Accent)
-
-	y += 30
-	r.drawText(img, "Disconnect? The RooK switches back", px, y, r.Foreground)
-	y += 18
-	back := "to its own hotspot."
-	if hotspot != "" {
-		back = "to its own hotspot " + hotspot + "."
-	}
-	r.drawText(img, back, px, y, r.Foreground)
-
-	y += 26
-	x := px
-	for i, label := range []string{"Disconnect", "Cancel"} {
-		w := len(label)*7 + 28
-		bg, fg := line, r.Foreground
-		if i == cursor {
-			bg, fg = r.Accent, r.OnAccent
-		}
-		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, x+14, y+17, fg)
-		x += w + 12
-	}
-	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
+// dialogWords are a Wi-Fi dialog's words: the producer's <prefix>Title,
+// <prefix>Tag, <prefix>Lines[] {text}, <prefix>Buttons[] {label}, each
+// absent one the renderer's own.
+type dialogWords struct {
+	title, tag     string
+	lines, buttons []string
 }
 
-// drawKnownPanel offers to join a saved network without typing its
-// password again. Connect is the primary button (accent label even when
-// not selected), Cancel the secondary, Retype password sits apart at the
-// right edge. Cursor 0 = Connect, 1 = Cancel, 2 = Retype password.
-func (r *Renderer) drawKnownPanel(img *image.RGBA, ssid string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+func readDialogWords(b containerist.Block, prefix string, def dialogWords) dialogWords {
+	w := dialogWords{
+		title:   fieldOr(b, prefix+"Title", def.title),
+		tag:     fieldOr(b, prefix+"Tag", def.tag),
+		lines:   fieldList(b, prefix+"Lines", "text"),
+		buttons: fieldList(b, prefix+"Buttons", "label"),
+	}
+	if len(w.lines) == 0 {
+		w.lines = def.lines
+	}
+	if len(w.buttons) == 0 {
+		w.buttons = def.buttons
+	}
+	return w
+}
+
+// fieldList reads the block's list field k of one-key maps ({key: value})
+// as its values; nil when absent.
+func fieldList(b containerist.Block, k, key string) []string {
+	f, _ := b.Fields.(map[string]any)
+	items, _ := f[k].([]any)
+	var out []string
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		s, _ := m[key].(string)
+		out = append(out, s)
+	}
+	return out
+}
+
+// drawWifiDialog draws a Wi-Fi dialog over the list: the title, the network
+// and its tag after a dash (accent), the sentence's lines, the buttons. The
+// first button keeps an accent label while not selected when primary; the
+// third (Retype password) sits apart at the right edge.
+func (r *Renderer) drawWifiDialog(img *image.RGBA, ssid string, w dialogWords, primary bool, cursor int, hint string, px, panelTop int, muted, line color.Color) {
 	right := r.Width - 12
-	r.drawTextLarge(img, "WI-FI", px, panelTop+18, r.Accent)
+	r.drawTextLarge(img, w.title, px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
 
 	y := panelTop + 46
-	ssid = clipText(ssid, (right-px)/7-8)
+	ssid = clipText(ssid, (right-px)/7-(len(w.tag)+3))
 	r.drawText(img, ssid, px, y, r.Foreground)
 	tx := px + (len(ssid)+1)*7
 	hline(img, tx, tx+7, y-4, r.Foreground)
-	r.drawText(img, "saved", tx+14, y, r.Accent)
+	r.drawText(img, w.tag, tx+14, y, r.Accent)
 
-	y += 30
-	r.drawText(img, "The RooK knows this network.", px, y, r.Foreground)
+	y += 30 - 18
+	for _, ln := range w.lines {
+		y += 18
+		r.drawText(img, ln, px, y, r.Foreground)
+	}
 
 	y += 26
 	x := px
-	for i, label := range []string{"Connect", "Cancel", "Retype password"} {
-		w := len(label)*7 + 28
+	for i, label := range w.buttons {
+		bw := len(label)*7 + 28
 		if i == 2 {
-			x = max(x+24, right-w) // set apart from the two dialog buttons
+			x = max(x+24, right-bw) // set apart from the two dialog buttons
 		}
 		bg, fg := line, r.Foreground
-		if i == 0 {
+		if i == 0 && primary {
 			fg = r.Accent
 		}
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
+		draw.Draw(img, image.Rect(x, y, x+bw, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
 		r.drawText(img, label, x+14, y+17, fg)
-		x += w + 12
+		x += bw + 12
 	}
 	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
+}
+
+// drawDisconnectPanel asks before leaving the joined network: the rook is
+// single-radio, so disconnecting switches it back to its own hotspot.
+// Two buttons; cursor 0 = Disconnect, 1 = Cancel. The words are the
+// producer's disconnect* fields (dialogWords), else these.
+func (r *Renderer) drawDisconnectPanel(img *image.RGBA, b containerist.Block, ssid, hotspot string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+	back := "to its own hotspot."
+	if hotspot != "" {
+		back = "to its own hotspot " + hotspot + "."
+	}
+	w := readDialogWords(b, "disconnect", dialogWords{title: "WI-FI", tag: "connected",
+		lines: []string{"Disconnect? The RooK switches back", back}, buttons: []string{"Disconnect", "Cancel"}})
+	r.drawWifiDialog(img, ssid, w, false, cursor, hint, px, panelTop, muted, line)
+}
+
+// drawKnownPanel offers to join a saved network without typing its
+// password again. Connect is the primary button (accent label even when
+// not selected), Cancel the secondary, Retype password sits apart at the
+// right edge. Cursor 0 = Connect, 1 = Cancel, 2 = Retype password. The
+// words are the producer's known* fields (dialogWords), else these.
+func (r *Renderer) drawKnownPanel(img *image.RGBA, b containerist.Block, ssid string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+	w := readDialogWords(b, "known", dialogWords{title: "WI-FI", tag: "saved",
+		lines: []string{"The RooK knows this network."}, buttons: []string{"Connect", "Cancel", "Retype password"}})
+	r.drawWifiDialog(img, ssid, w, true, cursor, hint, px, panelTop, muted, line)
 }
 
 // drawChoicePanel is the generic choice dialog (Nest connect): the layout of
@@ -1715,16 +1786,14 @@ func (r *Renderer) drawChoicePanel(img *image.RGBA, title, subject, tag, text st
 // quick summary of the cartridge. Shown when the SYSTEM header itself is
 // selected (before drilling into a sub-item).
 func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, panelTop int, muted, line color.Color) {
-	r.drawTextLarge(img, "SYSTEM", px, panelTop+18, r.Accent)
+	r.drawTextLarge(img, fieldOr(b, "systemLabel", "SYSTEM"), px, panelTop+18, r.Accent)
 	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
 
 	y := panelTop + 46
-	osName := readStringField(b.Fields, "osName")
-	if osName == "" {
-		osName = "RetroPie"
-	}
-	r.drawText(img, "OS:", px, y, muted)
-	r.drawText(img, osName, px+4*7, y, r.Foreground)
+	osName := fieldOr(b, "osName", fieldOr(b, "osNameDefault", "RetroPie"))
+	osLabel := fieldOr(b, "osLabel", "OS:")
+	r.drawText(img, osLabel, px, y, muted)
+	r.drawText(img, osName, px+(runeLen(osLabel)+1)*7, y, r.Foreground)
 	y += 24
 
 	summary := readStringField(b.Fields, "osSummary")
@@ -1734,9 +1803,12 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 	}
 	// boot mode (RAM mode, carter/core)
 	if mode := readStringField(b.Fields, "mode"); mode != "" {
-		text := mode // the producer's words, e.g. "RAM mode"
-		if fb := readStringField(b.Fields, "modeFallback"); fb != "" {
-			text += " (RAM mode failed: " + fb + ")"
+		text := readStringField(b.Fields, "modeLine") // the producer's words, e.g. "RAM mode"
+		if text == "" {                               // an older producer: the mode and why RAM mode failed
+			text = mode
+			if fb := readStringField(b.Fields, "modeFallback"); fb != "" {
+				text += " (RAM mode failed: " + fb + ")"
+			}
 		}
 		for _, ln := range wrapLines(text, (r.Width-12-px)/7) {
 			r.drawText(img, ln, px, y, muted)
@@ -1744,7 +1816,7 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 		}
 	}
 	if readStringField(b.Fields, "settingsDirty") != "" {
-		for _, ln := range wrapLines("Settings: not saved (boot cartridge out)", (r.Width-12-px)/7) {
+		for _, ln := range wrapLines(fieldOr(b, "settingsNote", "Settings: not saved (boot cartridge out)"), (r.Width-12-px)/7) {
 			r.drawText(img, ln, px, y, r.Accent)
 			y += 18
 		}
@@ -1761,34 +1833,44 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 // drawPowerPanel renders the "Power off" view: → asks to shut the RooK
 // down (or reboot it, when canReboot). Once confirmed (going, rebooting) it
 // says what happens next; msg is a failed shutdown's or reboot's error, in red.
-func (r *Renderer) drawPowerPanel(img *image.RGBA, going, rebooting, canReboot bool, msg string, px, panelTop int, muted color.Color) {
+//
+// The words are the producer's powerTitle / powerLines[] {text} for the
+// state it is in (else the literals below): going and rebooting draw the
+// lines one under the other; idle draws the first, then the rest muted.
+func (r *Renderer) drawPowerPanel(img *image.RGBA, b containerist.Block, going, rebooting, canReboot bool, msg string, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
 	y := panelTop + 46
-	if rebooting {
-		r.drawTextLarge(img, "REBOOTING", px, panelTop+18, r.Accent)
+	title, lines := readStringField(b.Fields, "powerTitle"), fieldList(b, "powerLines", "text")
+	if rebooting || going {
+		if title == "" || len(lines) == 0 {
+			title, lines = "REBOOTING", []string{"The screen comes back by itself."}
+			if !rebooting {
+				title, lines = "POWERING OFF", []string{"Wait for the screen to go dark,", "then pull the cartridge."}
+			}
+		}
+		r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 		hline(img, px, right, panelTop+27, r.Foreground)
-		r.drawText(img, "The screen comes back by itself.", px, y, r.Foreground)
+		for _, ln := range lines {
+			r.drawText(img, ln, px, y, r.Foreground)
+			y += 18
+		}
 		return
 	}
-	if going {
-		r.drawTextLarge(img, "POWERING OFF", px, panelTop+18, r.Accent)
-		hline(img, px, right, panelTop+27, r.Foreground)
-		r.drawText(img, "Wait for the screen to go dark,", px, y, r.Foreground)
-		y += 18
-		r.drawText(img, "then pull the cartridge.", px, y, r.Foreground)
-		return
+	if title == "" || len(lines) == 0 {
+		ask := "Press > to shut down the RooK."
+		if canReboot {
+			ask = "Press > to power off or reboot."
+		}
+		title, lines = "POWER OFF", []string{ask, "Pull the cartridge only once", "the screen is dark."}
 	}
-	r.drawTextLarge(img, "POWER OFF", px, panelTop+18, r.Accent)
+	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
-	ask := "Press > to shut down the RooK."
-	if canReboot {
-		ask = "Press > to power off or reboot."
-	}
-	r.drawText(img, ask, px, y, r.Foreground)
+	r.drawText(img, lines[0], px, y, r.Foreground)
 	y += 28
-	r.drawText(img, "Pull the cartridge only once", px, y, muted)
-	y += 18
-	r.drawText(img, "the screen is dark.", px, y, muted)
+	for _, ln := range lines[1:] {
+		r.drawText(img, ln, px, y, muted)
+		y += 18
+	}
 	if msg != "" {
 		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
 	}
@@ -1798,17 +1880,24 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, going, rebooting, canReboot b
 // → asks to eject a present cartridge; after the eject it says to pull it
 // out; with none in the slot it asks for one. msg is the last eject's
 // outcome, in red when err (e.g. the cartridge is in use).
-func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, name string, px, panelTop int, muted color.Color) {
+//
+// The words are the producer's ejectTitle / ejectLines[] {text} (else the
+// literals below, by state).
+func (r *Renderer) drawEjectPanel(img *image.RGBA, b containerist.Block, state, msg string, err bool, name string, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
-	title, body := "EJECT CARTRIDGE", "Press > to eject the cartridge."
-	switch state {
-	case "released":
-		title, body = "PULL OUT THE CARTRIDGE", "It is safe to remove now."
-		if name != "" { // an ejected cartridge is still that cartridge
-			body = name + " ejected. It is safe to remove now."
+	title, body := readStringField(b.Fields, "ejectTitle"), fieldList(b, "ejectLines", "text")
+	if title == "" {
+		title, body = "EJECT CARTRIDGE", []string{"Press > to eject the cartridge."}
+		switch state {
+		case "released":
+			body = []string{"It is safe to remove now."}
+			if name != "" { // an ejected cartridge is still that cartridge
+				body = []string{name + " ejected. It is safe to remove now."}
+			}
+			title = "PULL OUT THE CARTRIDGE"
+		case "absent":
+			title, body = "INSERT A CARTRIDGE", nil
 		}
-	case "absent":
-		title, body = "INSERT A CARTRIDGE", ""
 	}
 	// a title too wide for a narrow panel wraps (large font: 12px per char)
 	titleLines := wrapLines(title, (right-px)/12)
@@ -1818,11 +1907,12 @@ func (r *Renderer) drawEjectPanel(img *image.RGBA, state, msg string, err bool, 
 	extra := (len(titleLines) - 1) * 20
 	hline(img, px, right, panelTop+27+extra, r.Foreground)
 	y := panelTop + 46 + extra
-	if body != "" {
-		bodyLines := wrapLines(body, (right-px)/7)
-		for _, ln := range bodyLines {
-			r.drawText(img, ln, px, y, r.Foreground)
-			y += 16
+	if len(body) > 0 {
+		for _, para := range body {
+			for _, ln := range wrapLines(para, (right-px)/7) {
+				r.drawText(img, ln, px, y, r.Foreground)
+				y += 16
+			}
 		}
 		y += 12
 	}
@@ -1932,16 +2022,19 @@ func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, p
 	qr := readStringField(b.Fields, "connectQr")
 	cols := (r.Width - 12 - px) / 7 // the panel's width in basicfont's 7px cells
 
-	title := "HOTSPOT CONNECT"
-	if mode == "wifi" || mode == "none" {
-		title = "CONNECT"
+	title := readStringField(b.Fields, "connectTitle")
+	if title == "" {
+		title = "HOTSPOT CONNECT"
+		if mode == "wifi" || mode == "none" {
+			title = "CONNECT"
+		}
 	}
 	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
 	hline(img, px, r.Width-12, panelTop+27, r.Foreground)
 
 	y := panelTop + 44
 	if mode == "none" {
-		for _, ln := range wrapWords("No network. Join a Wi-Fi under SYSTEM, WI-FI CONNECT.", cols) {
+		for _, ln := range wrapWords(fieldOr(b, "connectWordNone", "No network. Join a Wi-Fi under SYSTEM, WI-FI CONNECT."), cols) {
 			r.drawText(img, ln, px, y, r.Foreground)
 			y += 16
 		}
@@ -1958,8 +2051,8 @@ func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, p
 		y += 22
 	}
 	if mode == "wifi" {
-		pair("ON WI-FI", ssid, r.Foreground)
-		r.drawText(img, "THEN BROWSE TO", px, y, muted)
+		pair(fieldOr(b, "connectWordOnWifi", "ON WI-FI"), ssid, r.Foreground)
+		r.drawText(img, fieldOr(b, "connectWordBrowse", "THEN BROWSE TO"), px, y, muted)
 		y += 13
 		if url == "" {
 			url = "—"
@@ -1967,19 +2060,19 @@ func (r *Renderer) drawConnectPanel(img *image.RGBA, b containerist.Block, px, p
 		r.drawText(img, clipMiddle(url, cols), px, y, r.Accent)
 		if alt := readStringField(b.Fields, "connectUrlAlt"); alt != "" {
 			y += 14
-			r.drawText(img, clipMiddle("or "+alt, cols), px, y, muted)
+			r.drawText(img, clipMiddle(fieldOr(b, "connectWordOr", "or")+" "+alt, cols), px, y, muted)
 		}
 		return
 	}
-	pair("JOIN WI-FI", ssid, r.Foreground)
-	pair("THEN BROWSE TO", url, r.Accent)
+	pair(fieldOr(b, "connectWordJoin", "JOIN WI-FI"), ssid, r.Foreground)
+	pair(fieldOr(b, "connectWordBrowse", "THEN BROWSE TO"), url, r.Accent)
 
 	// Wi-Fi-join QR, centred in the remaining panel width.
 	if qr != "" {
 		size := 116
 		qx := px + (r.Width-12-px-size)/2
 		r.drawQR(img, qr, qx, y+2, size)
-		r.drawText(img, "scan to join Wi-Fi", px, y+size+18, muted)
+		r.drawText(img, fieldOr(b, "connectWordScan", "scan to join Wi-Fi"), px, y+size+18, muted)
 	}
 }
 
