@@ -61,8 +61,8 @@ type Adapter struct {
 	// Default 14 days. Zero → session cookie (until browser close).
 	SessionTTL time.Duration
 
-	// MaxUploadBytes caps multipart-upload in-memory buffering.
-	// Zero falls back to common.MaxMultipartBodyBytes (32 MiB).
+	// MaxUploadBytes is how many uploaded file bytes may stay in memory.
+	// Zero (the default): none, every file goes to a temp file.
 	MaxUploadBytes int64
 }
 

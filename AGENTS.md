@@ -32,8 +32,8 @@ machine).
 | `in.go` | `InDecl`, `InSchema`, `ResolveIn` (IN-SPEC §5: required, defaults, unknown keys dropped) |
 | `place.go`, `places.go` | `Place` parse (PLACE-SPEC), `ResolvePlace`, `LoadPlace`, `SplitPath`, `IsHeadless` |
 | `containers.go` | `LoadContainersFromDir` (static containers) |
-| `uploaded_file.go` | `UploadedFile`, arrives in args as `__file:<field>` |
-| `adapters/common` | Shared HTTP machinery: session-cookie crypto, Bearer, multipart (`MaxMultipartBodyBytes` 32 MiB), request facts |
+| `uploaded_file.go` | `UploadedFile`, arrives in args as `__file:<field>`: `Filename`, `ContentType`, `Size`, `Open()` (a reader; never copied into the heap) |
+| `adapters/common` | Shared HTTP machinery: session-cookie crypto, Bearer, multipart (every file to a temp file, removed by net/http when the request ends; `MaxUploadBytes` keeps bytes in memory instead), request facts |
 | `adapters/spa` | CTN over HTTP (`/{name}.ctn`, `/places{path}.spec`), `APIPrefix`, `SessionTTL`, `MaxUploadBytes`; `composed.go` handles POST + `_return` |
 | `adapters/web` | HTML site adapter: page wrap, skins, PRG, `.htmx`, suffix zoo |
 | `adapters/cli` | `Dispatch(c, args, out, err)`: argv -> `Ctn` -> stdout; exit 0 / 1 (`CTN: error`) / 2 (usage) |

@@ -213,7 +213,7 @@ func TestContainer_Multipart_Upload(t *testing.T) {
 	if seenSystem != "nes" {
 		t.Errorf("text field not extracted: %v", seenSystem)
 	}
-	if seenFile == nil || string(seenFile.Content) != "PRG-ROM-bytes" {
+	if seenFile == nil || seenFile.Size != int64(len("PRG-ROM-bytes")) {
 		t.Errorf("uploaded file not delivered to mod: %#v", seenFile)
 	}
 }

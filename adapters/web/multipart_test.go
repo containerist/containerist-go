@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -35,6 +36,7 @@ func buildMultipartRequest(t *testing.T, target string, fields map[string]string
 
 func TestMultipart_FileReachesMod(t *testing.T) {
 	var seenFile *containerist.UploadedFile
+	var seenContent string
 	var seenSystem any
 	a := newTestAdapter(t,
 		map[string]string{"index": "CTN: place\ncontainers:\n  - capture\n"},
@@ -43,6 +45,11 @@ func TestMultipart_FileReachesMod(t *testing.T) {
 			c.RegisterMod("capture", func(_ *containerist.Core, args map[string]any) string {
 				if f, ok := containerist.UploadedFileFromArgs(args, "game"); ok {
 					seenFile = f
+					if rc, err := f.Open(); err == nil {
+						b, _ := io.ReadAll(rc)
+						_ = rc.Close()
+						seenContent = string(b)
+					}
 				}
 				seenSystem = args["system"]
 				return "CTN: standard\n---\nok\n"
@@ -66,8 +73,8 @@ func TestMultipart_FileReachesMod(t *testing.T) {
 	if seenFile.Filename != "mario.nes" {
 		t.Errorf("filename = %q", seenFile.Filename)
 	}
-	if string(seenFile.Content) != "PRG-ROM-bytes" {
-		t.Errorf("file content = %q", string(seenFile.Content))
+	if seenContent != "PRG-ROM-bytes" {
+		t.Errorf("file content = %q", seenContent)
 	}
 }
 

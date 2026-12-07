@@ -71,8 +71,8 @@ type Adapter struct {
 	// close, no Max-Age attribute).
 	SessionTTL time.Duration
 
-	// MaxUploadBytes caps multipart-upload in-memory buffering.
-	// Zero falls back to MaxMultipartBodyBytes (32 MiB).
+	// MaxUploadBytes is how many uploaded file bytes may stay in memory.
+	// Zero (the default): none, every file goes to a temp file.
 	MaxUploadBytes int64
 }
 
