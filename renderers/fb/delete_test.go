@@ -17,6 +17,7 @@ import (
 func deleteCart() string {
 	return strings.Replace(setsBlock("right", "0"), "games:\n", `deleteGame: "Metal Gear Solid.bin"
 deleteSide: "cart"
+deleteFrom: "from the cartridge"
 deleteCursor: 1
 games:
 `, 1)
@@ -28,6 +29,8 @@ func deleteStashSet() string {
 	s := setsNestBlock("nest", "0", `deleteGame: "Tekken 3.cue"
 deleteSide: "stash"
 deleteFiles: 3
+deleteFrom: "from the stash"
+deleteFilesText: "and its 3 files"
 deleteCursor: 1
 `)
 	return strings.Replace(s, `side: "rook"`, `side: "nest"`, 1)
@@ -132,7 +135,7 @@ func TestDeletePanelPlacement(t *testing.T) {
 // A set adds the muted "and its N files" line; a lone game has none.
 func TestDeletePanelSetLine(t *testing.T) {
 	set := renderBG(t, tabsFocus(deleteStashSet()), 480, 320)
-	alone := renderBG(t, strings.Replace(tabsFocus(deleteStashSet()), "deleteFiles: 3\n", "", 1), 480, 320)
+	alone := renderBG(t, strings.Replace(tabsFocus(deleteStashSet()), "deleteFilesText: \"and its 3 files\"\n", "", 1), 480, 320)
 	// the third text line sits at panelTop+52+44 = 124 (baseline)
 	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
 	if countIn(set, muted, 244, 112, 468, 128) == 0 {
@@ -153,14 +156,5 @@ func TestClassicListShowsTheDeleteOutcome(t *testing.T) {
 	}
 	if countIn(renderBG(t, plain, 480, 320), errorRed, 244, 0, 470, 320) != 0 {
 		t.Fatal("red on the plain classic list")
-	}
-}
-
-// "and its 1 file" for one, "and its N files" otherwise.
-func TestDeleteFilesLine(t *testing.T) {
-	for n, want := range map[int]string{1: "and its 1 file", 2: "and its 2 files", 3: "and its 3 files"} {
-		if got := deleteFilesLine(n); got != want {
-			t.Errorf("deleteFilesLine(%d) = %q, want %q", n, got, want)
-		}
 	}
 }

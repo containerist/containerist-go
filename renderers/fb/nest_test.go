@@ -26,6 +26,9 @@ panelIndex: 1
 hotspotActive: 1
 hotspotSsid: "RooK-1A2B"
 hotspotClients: 0
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
 systems:
   - system: "gb"
     filecount: 2
@@ -82,6 +85,9 @@ nest: 1
 nestIndex: 0
 hotspotActive: 1
 hotspotSsid: "RooK-1A2B"
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
 linked:
   - system: "c64"
     nest: 1
@@ -391,6 +397,9 @@ selected: "os:wifi"
 name: "games"
 focus: "right"
 panelIndex: 0
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
 osItems:
   - id: "os:wifi"
     label: "Wi-Fi connect"
@@ -467,6 +476,9 @@ side: "rook"
 nestIndex: 0
 hotspotActive: 1
 hotspotSsid: "RooK-1A2B"
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
 linked:
   - system: "c64"
     cart: 1

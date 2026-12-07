@@ -78,6 +78,12 @@ hotspotSsid: "RooK-1A2B"
 cartName: "Zitterndes Ladelevel im Nebel bei Nacht · 9VP4"
 cartCode: "9VP4"
 cartState: "mounted"
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
+  - label: "Cartridge:"
+    value: "mounted"
+    active: 1
 osItems:
   - id: "os:connect"
     label: "Hotspot connect"

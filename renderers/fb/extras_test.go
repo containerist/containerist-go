@@ -24,6 +24,9 @@ name: "games"
 focus: "right"
 panelIndex: 1
 split: 1
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
 ` + realOSItems + `extras:
   - name: "Exit to shell"
   - name: "Restart in cartridge mode"
@@ -44,6 +47,9 @@ name: "games"
 focus: "left"
 panelIndex: 0
 split: 1
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
 ` + realOSItems + `osName: "RetroPie"
 osSummary: "15 systems, 27 games"
 `

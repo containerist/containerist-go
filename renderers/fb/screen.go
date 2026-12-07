@@ -91,11 +91,16 @@
 //	powerMsg        string   os:poweroff: a failed shutdown's or reboot's error
 //	split           flag     the backend can swap cartridges: GAMES and SYSTEM
 //	                         are drawn as two blocks with a gap between
+//	status[]        {label, value, active}  the footer's words, in order: the
+//	                         connection, then "Cartridge:", then "Stash:" (parts
+//	                         after the first wrap with the line); active → the
+//	                         value in accent. ssid / connected / hotspot* /
+//	                         clientConnected / cartState / stashFree no longer
+//	                         pick the footer's words (other uses below)
 //	cartState       string   mounted | unmounted | released | absent | busy | self
-//	                         → "Cartridge: ..." in the footer, after the Wi-Fi status;
-//	stashFree       string   the stash's room, e.g. "7.4 GB" → "Stash: 7.4 GB free"
-//	                         in the footer after the cartridge part (wraps with it)
 //	                         on os:eject it picks the panel (eject / pull out / insert)
+//	stashFree       string   the stash's room, e.g. "7.4 GB" (the footer's words
+//	                         are in status)
 //	osDetail        string   SYSTEM landing ("os"), when swappable: size + partitions
 //	ejectMsg / ejectMsgErr     os:eject: the last eject's outcome; err → red
 //	                         (the choice fields also carry the os:eject confirm)
@@ -144,9 +149,12 @@
 //	                         number of copyFiles (only while it runs, copyFiles > 1)
 //	replaceGame / replaceCursor  the replace dialog (0 = Replace, 1 = Cancel)
 //	deleteGame / deleteSide / deleteFiles / deleteCursor  the DELETE? dialog over
-//	                         the list it deletes from: side "cart" | "stash", a
+//	                         the list it deletes from: side "cart" | "stash" (which
+//	                         list it covers; the words are deleteFrom), a
 //	                         set's files besides its index (absent = a lone game),
 //	                         0 = Delete, 1 = Cancel
+//	deleteFrom      string   the dialog's "from the cartridge" | "from the stash", as given
+//	deleteFilesText string   the dialog's files line ("and its 3 files"); absent = none
 //	focus           also "nest" (nest list) | "tabs"
 //	depotName       string   what the depot is called on screen: "STASH" | "NEST"
 //	                         (the producer names it; empty → "NEST", older producers)
@@ -850,33 +858,22 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 
 // drawDeleteFields draws the DELETE? dialog from the block's delete fields.
 func (r *Renderer) drawDeleteFields(img *image.RGBA, b containerist.Block, px, pr, panelTop int, muted, line color.Color) {
-	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteSide"), readIntField(b.Fields, "deleteFiles"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line)
-}
-
-// deleteFilesLine is the delete dialog's line for a set's other files.
-func deleteFilesLine(files int) string {
-	if files == 1 {
-		return "and its 1 file"
-	}
-	return fmt.Sprintf("and its %d files", files)
+	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteFrom"), readStringField(b.Fields, "deleteFilesText"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line)
 }
 
 // drawDeletePanel asks before deleting a game from the cartridge or the
 // stash, drawn like drawReplacePanel: the game, where from, a set's other
-// files, then [Delete] [Cancel], the cursor's button in yellow.
-func (r *Renderer) drawDeletePanel(img *image.RGBA, game, side string, files, cursor, px, pr, panelTop int, muted, line color.Color) {
+// files (the producer's words; no line when empty), then [Delete] [Cancel],
+// the cursor's button in yellow.
+func (r *Renderer) drawDeletePanel(img *image.RGBA, game, from, filesText string, cursor, px, pr, panelTop int, muted, line color.Color) {
 	r.drawTextLarge(img, "DELETE?", px, panelTop+18, r.Accent)
 	hline(img, px, pr, panelTop+27, r.Foreground)
 	cols := (pr - px) / 7
 	y := panelTop + 52
 	r.drawText(img, clipMiddle(game, cols), px, y, r.Foreground)
-	from := "from the cartridge"
-	if side == "stash" {
-		from = "from the stash"
-	}
 	r.drawText(img, from, px, y+22, muted)
-	if files > 0 {
-		r.drawText(img, deleteFilesLine(files), px, y+44, muted)
+	if filesText != "" {
+		r.drawText(img, filesText, px, y+44, muted)
 	}
 	by := y + 80
 	for i, label := range []string{"Delete", "Cancel"} {
@@ -1107,21 +1104,11 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 	return towerTop, towerBot
 }
 
-// drawWifiFooter pins the connection status to the bottom-left at x. The
-// rook is single-radio, so it's either on an upstream network OR serving its
-// own hotspot. A laptop counts as connected either via the AP's
-// associated-station count (hotspotClients, real on hardware) or via an
-// active carter-rich browser (clientConnected, tracked by carter-server's
-// heartbeat):
-//
-//	upstream joined      → "Wi-Fi: <ssid>"                 (active)
-//	hotspot + a laptop   → "Hotspot: <ssid> (N connected)"
-//	                       / "<ssid> (connected)"          (active)
-//	hotspot, nobody      → "Hotspot: <ssid> (waiting)"     (muted)
-//	neither              → "Wi-Fi: not connected"          (muted)
-//
-// With a cartState it appends "  ·  Cartridge: <state>" (see
-// cartridgeFooter), and with a stashFree "  ·  Stash: <room> free"; right is where that must end — the canvas edge, or the
+// drawWifiFooter pins the status line to the bottom-left at x. It draws the
+// producer's words, the block's status[] {label, value, active}: the first
+// part at x, the further ones on the same line after "  ·  ". A label is
+// muted; a value is accent when active, else muted. A block without status
+// draws nothing. right is where that must end — the canvas edge, or the
 // panel's left edge while a dialog draws its key hint on this line. When it
 // doesn't fit there, it takes the line above, but only clear of the tower
 // (towerBot); otherwise it is left out for that frame. It reports whether
@@ -1135,38 +1122,35 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 		}
 	}
 	wy := r.Height - 12
-	upSSID := readStringField(b.Fields, "ssid")
-	upConnected := readStringField(b.Fields, "connected") != ""
-	hsActive := readStringField(b.Fields, "hotspotActive") != ""
-	hsSSID := readStringField(b.Fields, "hotspotSsid")
-	hsClients := readIntField(b.Fields, "hotspotClients")
-	clientConnected := readStringField(b.Fields, "clientConnected") != ""
-
-	label, val := "Wi-Fi:", "not connected"
-	var valColor color.Color = muted
-	switch {
-	case upConnected && upSSID != "":
-		val, valColor = upSSID, r.Accent
-	case hsActive && (clientConnected || hsClients > 0):
-		label, valColor = "Hotspot:", r.Accent
-		if hsClients > 0 {
-			val = fmt.Sprintf("%s (%d connected)", hsSSID, hsClients)
-		} else {
-			val = hsSSID + " (connected)"
-		}
-	case hsActive:
-		label = "Hotspot:"
-		val = hsSSID + " (waiting)"
+	// The producer's words: status[] {label, value, active}. A block
+	// without them draws no footer text.
+	type statusPart struct {
+		label, value string
+		color        color.Color
 	}
+	var parts []statusPart
+	items, _ := b.Fields.(map[string]any)["status"].([]any)
+	for _, it := range items {
+		m, _ := it.(map[string]any)
+		l, _ := m["label"].(string)
+		v, _ := m["value"].(string)
+		var c color.Color = muted
+		if fieldSet(m, "active") {
+			c = r.Accent
+		}
+		parts = append(parts, statusPart{l, v, c})
+	}
+	if len(parts) == 0 {
+		return false
+	}
+	label, val := parts[0].label, parts[0].value
 	text(label, x, wy, muted)
-	text(val, x+(len(label)+1)*7, wy, valColor)
+	text(val, x+(len(label)+1)*7, wy, parts[0].color)
 
-	// The cartridge state, then the stash's room, follow on the same line,
-	// each after a dot. A part that doesn't fit the canvas (narrow screens,
-	// long SSIDs) starts the next line up, without the dot; a line that
-	// would touch the tower is left out for that frame.
-	cart, cartColor := cartridgeFooter(readStringField(b.Fields, "cartState"), r.Accent, muted)
-	stash := readStringField(b.Fields, "stashFree")
+	// The further parts follow on the same line, each after a dot. A part
+	// that doesn't fit the canvas (narrow screens, long SSIDs) starts the
+	// next line up, without the dot; a line that would touch the tower is
+	// left out for that frame.
 	cx, cy := x+(len(label)+1+runeLen(ascii(val)))*7, wy
 	part := func(plabel, pval string, pcolor color.Color) bool {
 		const sep = "  ·  "
@@ -1196,33 +1180,10 @@ func (r *Renderer) drawWifiFooter(img *image.RGBA, b containerist.Block, x, righ
 		cx += w
 		return true
 	}
-	if cart != "" {
-		part("Cartridge:", cart, cartColor)
-	}
-	if stash != "" {
-		part("Stash:", stash+" free", r.Accent)
+	for _, p := range parts[1:] {
+		part(p.label, p.value, p.color)
 	}
 	return inPanel
-}
-
-// cartridgeFooter maps the block's cartState to the footer's cartridge text
-// and colour (bright while it is in use, muted otherwise); "" = no state.
-func cartridgeFooter(state string, accent, muted color.Color) (string, color.Color) {
-	switch state {
-	case "mounted":
-		return "mounted", accent
-	case "unmounted":
-		return "not mounted", muted
-	case "released":
-		return "ejected – safe to remove", muted
-	case "absent":
-		return "none", muted
-	case "busy":
-		return "busy", accent
-	case "self":
-		return "running from it", muted
-	}
-	return "", muted
 }
 
 func runeLen(s string) int { return len([]rune(s)) }

@@ -11,6 +11,9 @@ selected: "os:poweroff"
 name: "games"
 focus: "left"
 panelIndex: 0
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
 ---
 `
 

@@ -14,11 +14,22 @@ focus: "left"
 panelIndex: 0
 split: 1
 cartState: "mounted"
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
+  - label: "Cartridge:"
+    value: "mounted"
+    active: 1
 osItems:
   - id: "os:eject"
     label: "Eject cartridge"
 ---
 `
+
+// ejectIn is ejectCTN for another cartState, with that state's words.
+func ejectIn(state, words string) string {
+	return strings.NewReplacer(`cartState: "mounted"`, `cartState: "`+state+`"`, "value: \"mounted\"\n    active: 1\n", "value: \""+words+"\"\n").Replace(ejectCTN)
+}
 
 func TestEjectPanelPerState(t *testing.T) {
 	r := New()
@@ -26,8 +37,8 @@ func TestEjectPanelPerState(t *testing.T) {
 	if n := countIn(mounted, r.Accent, 244, 30, 700, 60); n < 40 {
 		t.Fatalf("eject title missing: %d", n)
 	}
-	released := renderBG(t, strings.Replace(ejectCTN, `"mounted"`, `"released"`, 1), 960, 360)
-	absent := renderBG(t, strings.Replace(ejectCTN, `"mounted"`, `"absent"`, 1), 960, 360)
+	released := renderBG(t, ejectIn("released", "ejected – safe to remove"), 960, 360)
+	absent := renderBG(t, ejectIn("absent", "none"), 960, 360)
 	if pixHash(released) == pixHash(mounted) || pixHash(absent) == pixHash(released) {
 		t.Fatal("mounted, released and absent must draw different panels")
 	}
@@ -43,9 +54,9 @@ func TestSplitTowerDiffersFromClosed(t *testing.T) {
 }
 
 func TestFooterCartState(t *testing.T) {
-	home := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\n---\n"
-	plain := renderBG(t, home, 960, 360)
-	with := renderBG(t, strings.Replace(home, "---\n", "cartState: \"mounted\"\n---\n", 1), 960, 360)
+	home := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\n" + stWifi
+	plain := renderBG(t, home+"---\n", 960, 360)
+	with := renderBG(t, home+itMounted+"---\n", 960, 360)
 	r := New()
 	// the footer line sits at height-12; the cartridge text is right of the Wi-Fi text
 	if countIn(with, r.Accent, 200, 360-20, 600, 360) <= countIn(plain, r.Accent, 200, 360-20, 600, 360) {
@@ -111,7 +122,7 @@ choiceButtons:
 // cartridge state takes its own line instead of running off the edge.
 func TestFooterCartStateWrapsOnNarrowCanvas(t *testing.T) {
 	muted := color.RGBA{0x88, 0x88, 0x88, 0xff}
-	ctn := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nhotspotActive: 1\nhotspotSsid: \"RooK-1A2B\"\ncartState: \"released\"\n---\n"
+	ctn := "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nhotspotActive: 1\nhotspotSsid: \"RooK-1A2B\"\ncartState: \"released\"\n" + stWait + itReleased + "---\n"
 	// "Hotspot: RooK-1A2B (waiting)" ends at x=216; with "  ·  Cartridge:
 	// ejected – safe to remove" the line would need 68 columns of 64.
 	img := renderBG(t, ctn, 480, 320)
@@ -175,9 +186,9 @@ func TestFooterCartStateNeverOverTheTower(t *testing.T) {
 		"hotspotActive: 1\nhotspotSsid: \"RooK-1A2B\"\n" + realOSItems +
 		"choiceTitle: \"EJECT\"\nchoiceCursor: 0\nchoiceButtons:\n  - label: \"Eject\"\n  - label: \"Cancel\"\n"
 	for _, sz := range [][2]int{{960, 360}, {480, 320}} {
-		for _, st := range []string{"mounted", "released"} {
-			with := renderBG(t, base+"cartState: \""+st+"\"\n---\n", sz[0], sz[1])
-			without := renderBG(t, base+"---\n", sz[0], sz[1])
+		for _, st := range []struct{ state, item string }{{"mounted", itMounted}, {"released", itReleased}} {
+			with := renderBG(t, base+"cartState: \""+st.state+"\"\n"+stWait+st.item+"---\n", sz[0], sz[1])
+			without := renderBG(t, base+stWait+"---\n", sz[0], sz[1])
 			// Narrowed on purpose: the old blanket area check encoded the 7-floor
 			// geometry. This fails only when the footer overwrites non-background
 			// tower pixels (relies on New().Background being the render background).
@@ -187,7 +198,7 @@ func TestFooterCartStateNeverOverTheTower(t *testing.T) {
 			for x := 0; x < 244; x++ {
 				for y := 0; y < sz[1]-24; y++ {
 					if with.RGBAAt(x, y) != without.RGBAAt(x, y) && without.RGBAAt(x, y) != bg {
-						t.Fatalf("%dx%d %s: footer drawn over the tower at (%d,%d)", sz[0], sz[1], st, x, y)
+						t.Fatalf("%dx%d %s: footer drawn over the tower at (%d,%d)", sz[0], sz[1], st.state, x, y)
 					}
 				}
 			}

@@ -25,6 +25,9 @@ focus: "FOCUS"
 panelIndex: PI
 hotspotActive: 1
 hotspotSsid: "RooK-1A2B"
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
 systems:
   - system: "psx"
     filecount: 10
@@ -69,6 +72,9 @@ nestIndex: 0
 depotName: "stash"
 hotspotActive: 1
 hotspotSsid: "RooK-1A2B"
+status:
+  - label: "Hotspot:"
+    value: "RooK-1A2B (waiting)"
 linked:
   - system: "psx"
     cart: 1
@@ -431,7 +437,8 @@ func TestSetsGoldens(t *testing.T) {
 		{"nest-sets-stopped", setsNestBlock("right", "1", setsStopped)},
 		{"nest-sets-copied", setsNestBlock("right", "1", setsCopied)},
 		// at 480 the footer wraps its stash part into the column: the outcome moves up
-		{"nest-sets-copied-footer", setsNestBlock("right", "1", setsCopied+"cartState: \"mounted\"\nstashFree: \"180.7 GB\"\n")},
+		{"nest-sets-copied-footer", strings.Replace(setsNestBlock("right", "1", setsCopied+"cartState: \"mounted\"\nstashFree: \"180.7 GB\"\n"),
+			"(waiting)\"\n", "(waiting)\"\n  - label: \"Cartridge:\"\n    value: \"mounted\"\n    active: 1\n  - label: \"Stash:\"\n    value: \"180.7 GB free\"\n    active: 1\n", 1)},
 	}
 	for _, sz := range []struct {
 		prefix string

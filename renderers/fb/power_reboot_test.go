@@ -19,6 +19,9 @@ name: "games"
 focus: "left"
 panelIndex: 0
 split: 1
+status:
+  - label: "Wi-Fi:"
+    value: "not connected"
 ` + realOSItems + "canReboot: 1\n"
 
 const powerRebootDialog = `choiceTitle: "POWER OFF"

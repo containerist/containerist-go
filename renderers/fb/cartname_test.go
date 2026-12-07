@@ -70,7 +70,7 @@ func TestDrawTextTransliterates(t *testing.T) {
 	}
 }
 
-const nameHome = "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\ncartState: \"mounted\"\n"
+const nameHome = "CTN: screen-systems\nselected: \"home\"\nname: \"games\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\ncartState: \"mounted\"\nstatus:\n  - label: \"Wi-Fi:\"\n    value: \"not connected\"\n  - label: \"Cartridge:\"\n    value: \"mounted\"\n    active: 1\n"
 const nameFields = "cartName: \"" + cartNameFull + "\"\ncartCode: \"9VP4\"\n"
 
 // The name draws at every size, only in the strip above the tower's roof and
@@ -173,7 +173,7 @@ func TestCartNameInNestView(t *testing.T) {
 
 // An ejected cartridge's panel names it.
 func TestEjectPanelNamesTheCartridge(t *testing.T) {
-	base := "CTN: screen-systems\nselected: \"os:eject\"\nname: \"no cartridge\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\ncartState: \"released\"\n" + realOSItems
+	base := "CTN: screen-systems\nselected: \"os:eject\"\nname: \"no cartridge\"\nfocus: \"left\"\npanelIndex: 0\nsplit: 1\ncartState: \"released\"\nstatus:\n  - label: \"Wi-Fi:\"\n    value: \"not connected\"\n  - label: \"Cartridge:\"\n    value: \"ejected – safe to remove\"\n" + realOSItems
 	a := renderBG(t, base+"---\n", 960, 360)
 	b := renderBG(t, base+nameFields+"---\n", 960, 360)
 	if countIn(a, New().Foreground, 240, 60, 940, 110) >= countIn(b, New().Foreground, 240, 60, 940, 110) {

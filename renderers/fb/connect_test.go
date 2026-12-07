@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-const connectBase = "CTN: screen-systems\nselected: \"os:connect\"\nname: \"games\"\nfocus: \"right\"\npanelIndex: 0\n"
+const connectBase = "CTN: screen-systems\nselected: \"os:connect\"\nname: \"games\"\nfocus: \"right\"\npanelIndex: 0\nstatus:\n  - label: \"Wi-Fi:\"\n    value: \"not connected\"\n"
 
 const (
 	hotspotFields = "connectSsid: \"RooK-1A2B\"\nconnectUrl: \"http://10.42.0.1\"\nconnectQr: \"WIFI:T:nopass;S:RooK-1A2B;;\"\n"
