@@ -36,14 +36,29 @@ func TestMotionGoldens(t *testing.T) {
 		{"ghost-fold", withMotion(setsBlock("right", "1"), "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\nghostFold: 1\n")},
 		{"land-up", withMotion(setsNestBlock("right", "1", ""), "landGame: \"Gran Turismo 2.bin\"\nlandSide: \"nest\"\nlandDY: -6\nlandWhite: 1\n")},
 		{"land-past", withMotion(setsNestBlock("right", "1", ""), "landGame: \"Gran Turismo 2.bin\"\nlandSide: \"nest\"\nlandDY: 3\nlandWhite: 1\n")},
+		{"line-low", withMotion(nestCopied(), "lineDY: 6\n")},
+		{"line-past", withMotion(nestCopied(), "lineDY: -3\n")},
+		{"failbar-right", withMotion(nestCopyFailed(), "failBarOn: 1\nfailBar: 600\nfailBarDX: 3\n")},
+		{"failbar-still", withMotion(nestCopyFailed(), "failBarOn: 1\nfailBar: 600\n")},
+		{"power-line-low", withMotion(strings.Replace(powerCTN, "---\n", "powerMsg: \"Power off failed: denied\"\n---\n", 1), "lineDY: 6\n")},
 	} {
 		pngGolden(t, "motion", c.name, renderCloneAt(t, c.ctn, 800, 480), dir)
 	}
 }
 
+// nestCopied is the nest view with a copy's outcome line; nestCopyFailed, a
+// failed one.
+func nestCopied() string {
+	return setsNestBlock("right", "1", "copyGame: \"Gran Turismo 2.bin\"\ncopyMsg: \"Copied Gran Turismo 2.bin.\"\ncopyFrom: \"cart\"\n")
+}
+
+func nestCopyFailed() string {
+	return setsNestBlock("right", "1", "copyGame: \"Gran Turismo 2.bin\"\ncopyMsg: \"Copy failed: the nest is full.\"\ncopyMsgErr: 1\ncopyFrom: \"cart\"\n")
+}
+
 // No motion and a zero motion draw the same frame.
 func TestMotionZeroIsSettled(t *testing.T) {
-	zero := "towerDX: 0\ntowerDY: 0\nlistDX: 0\nlistDY: 0\nbuttonDX: 0\npressStep: 0\nunroll: \"\"\nghostRow: \"\"\npinch: 0\nlandGame: \"\"\nlandDY: 0\n"
+	zero := "towerDX: 0\ntowerDY: 0\nlistDX: 0\nlistDY: 0\nbuttonDX: 0\npressStep: 0\nunroll: \"\"\nghostRow: \"\"\npinch: 0\nlandGame: \"\"\nlandDY: 0\nlineDY: 0\nfailBarDX: 0\n"
 	for _, ctn := range []string{setsBlock("left", "0"), setsBlock("right", "1"), deleteCart()} {
 		a, b := renderCloneAt(t, ctn, 800, 480), renderCloneAt(t, withMotion(ctn, zero), 800, 480)
 		if !bytes.Equal(a.Pix, b.Pix) {
@@ -190,4 +205,15 @@ func diffBox(a, b *image.RGBA) image.Rectangle {
 		}
 	}
 	return box
+}
+
+// A rising line moves only the line: nothing outside its box changes.
+func TestLineRiseStaysInItsBox(t *testing.T) {
+	base := nestCopied()
+	a := renderCloneAt(t, base, 800, 480)
+	b := renderCloneAt(t, withMotion(base, "lineDY: 6\n"), 800, 480)
+	d := diffBox(a, b)
+	if d.Empty() || d.Dy() > 20 {
+		t.Fatalf("the rise reaches out of its line: %v", d)
+	}
 }

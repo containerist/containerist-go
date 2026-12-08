@@ -234,6 +234,7 @@ func (r *Renderer) drawCloneMap(img *image.RGBA, x, y, cell int, cells string, r
 type cloneLine struct {
 	text string
 	c    color.Color
+	rise bool // the outcome line: it rises into place (motion)
 }
 
 // cloneView is what the panel shows for the block's clone* fields: the
@@ -307,7 +308,7 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 		v.tgtDim = false
 	}
 
-	add := func(text string, c color.Color) { v.lines = append(v.lines, cloneLine{text, c}) }
+	add := func(text string, c color.Color) { v.lines = append(v.lines, cloneLine{text: text, c: c}) }
 	// nextTarget is the hint with an image held: OK writes a card in the
 	// reader unless it is refused, and then the refusal says why.
 	refusal := f("cloneRefusal")
@@ -398,6 +399,7 @@ func (r *Renderer) cloneViewOf(b containerist.Block, muted color.Color) cloneVie
 			c = errorRed
 		}
 		add(msg, c)
+		v.lines[len(v.lines)-1].rise = true
 	}
 	v.erase = f("cloneDlg") == "erase"
 	return v
@@ -440,7 +442,7 @@ func wrapClipped(paras []cloneLine, cols, max int) []cloneLine {
 				out[max-1].text = string(last[:min(len(last), cols-3)]) + "..."
 				return out
 			}
-			out = append(out, cloneLine{clipText(ln, cols), p.c})
+			out = append(out, cloneLine{clipText(ln, cols), p.c, p.rise})
 		}
 	}
 	return out
@@ -495,7 +497,11 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 		return false // the dialog has its own hint
 	}
 	for i, ln := range wrapClipped(v.lines, cols, lines) {
-		r.drawText(img, ln.text, px, textTop+i*cloneLinePx, ln.c)
+		dy := 0
+		if ln.rise {
+			dy = readMotion(b).lineDY
+		}
+		r.drawRising(img, ln.text, px, textTop+i*cloneLinePx, dy, ln.c)
 	}
 	if v.hint == "" {
 		return false // the footer keeps its line
@@ -578,7 +584,7 @@ func (r *Renderer) drawEraseDialog(img *image.RGBA, b containerist.Block, px, pa
 		if readStringField(b.Fields, "cloneMsgErr") != "" {
 			c = errorRed
 		}
-		r.drawText(img, clipText(msg, cols), tx, panelTop+268, c)
+		r.drawRising(img, clipText(msg, cols), tx, panelTop+268, readMotion(b).lineDY, c)
 		return
 	}
 	r.drawText(img, clipText("OK check  B cancel", cols), tx, panelTop+268, muted)

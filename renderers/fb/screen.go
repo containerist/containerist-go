@@ -550,9 +550,9 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "EXTRAS"), strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift).moved(mo))
 	case selected == "os:poweroff":
-		r.drawPowerPanel(img, b, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
+		r.drawPowerPanel(img, b, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), mo.lineDY, px, panelTop, muted)
 	case selected == "os:eject":
-		r.drawEjectPanel(img, b, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), px, panelTop, muted)
+		r.drawEjectPanel(img, b, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), mo.lineDY, px, panelTop, muted)
 	case selected == "os:nest":
 		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "",
 			awayText: orStr(readStringField(b.Fields, "nestAwayText"), "not found"), currentTag: readStringField(b.Fields, "nestConnectedText"), emptyText: readStringField(b.Fields, "emptyText")}
@@ -764,6 +764,9 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		target, cells = &cartNote, (c2r-c2x)/7
 	}
 	applyCopyStatus(b, target, cells)
+	if mo.failBarOn {
+		target.failBar, target.failFrac, target.failDX = true, float64(mo.failBar)/1000, mo.failBarDX
+	}
 
 	deleting := readStringField(b.Fields, "deleteGame") != ""
 	stashDelete := deleting && readStringField(b.Fields, "deleteSide") == "stash"
@@ -1333,14 +1336,23 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if note.err {
 			c = errorRed
 		}
+		dy := note.lineDY
+		if note.bar {
+			dy = 0 // progress never rises
+		}
 		for i, l := range lines {
-			r.drawText(img, l, px, sy-up+i*14, c)
+			r.drawRising(img, l, px, sy-up+i*14, dy, c)
 		}
 		if note.bar {
 			w := pr - px
 			filled := int(float64(w) * note.frac)
 			draw.Draw(img, image.Rect(px, sy+5, px+w, sy+8), &image.Uniform{line}, image.Point{}, draw.Src)
 			draw.Draw(img, image.Rect(px, sy+5, px+filled, sy+8), &image.Uniform{r.Accent}, image.Point{}, draw.Src)
+		}
+		if !note.bar && note.failBar {
+			w, x := pr-px, px+note.failDX
+			draw.Draw(img, image.Rect(x, sy+5, x+w, sy+8), &image.Uniform{line}, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(x, sy+5, x+int(float64(w)*note.failFrac), sy+8), &image.Uniform{errorRed}, image.Point{}, draw.Src)
 		}
 	}
 	const rowH = 22
@@ -1630,6 +1642,10 @@ type listNote struct {
 	landAt      int  // the row dropping into place (motion); -1 none
 	landDY      int
 	landWhite   bool
+	lineDY      int     // px the outcome line sits below its place (motion)
+	failBar     bool    // a failed copy's bar under the line (motion)
+	failFrac    float64 // the failed bar's red part, 0..1
+	failDX      int     // px the failed bar sits sideways
 }
 
 // lifted is n with its status line lift px higher.
@@ -1641,6 +1657,7 @@ func (n listNote) lifted(lift int) listNote {
 // moved is n with its focused selection off its place as the motion says.
 func (n listNote) moved(mo motion) listNote {
 	n.dx, n.dy = mo.listDX, mo.listDY
+	n.lineDY = mo.lineDY
 	return n
 }
 
@@ -1973,7 +1990,7 @@ func (r *Renderer) drawSystemPanel(img *image.RGBA, b containerist.Block, px, pa
 // The words are the producer's powerTitle / powerLines[] {text} for the
 // state it is in (else the literals below): going and rebooting draw the
 // lines one under the other; idle draws the first, then the rest muted.
-func (r *Renderer) drawPowerPanel(img *image.RGBA, b containerist.Block, going, rebooting, canReboot bool, msg string, px, panelTop int, muted color.Color) {
+func (r *Renderer) drawPowerPanel(img *image.RGBA, b containerist.Block, going, rebooting, canReboot bool, msg string, dy, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
 	y := panelTop + 46
 	title, lines := readStringField(b.Fields, "powerTitle"), fieldList(b, "powerLines", "text")
@@ -2008,7 +2025,7 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, b containerist.Block, going, 
 		y += 18
 	}
 	if msg != "" {
-		r.drawText(img, clipText(msg, (right-px)/7), px, r.Height-38, errorRed)
+		r.drawRising(img, clipText(msg, (right-px)/7), px, r.Height-38, dy, errorRed)
 	}
 }
 
@@ -2019,7 +2036,7 @@ func (r *Renderer) drawPowerPanel(img *image.RGBA, b containerist.Block, going, 
 //
 // The words are the producer's ejectTitle / ejectLines[] {text} (else the
 // literals below, by state).
-func (r *Renderer) drawEjectPanel(img *image.RGBA, b containerist.Block, state, msg string, err bool, name string, px, panelTop int, muted color.Color) {
+func (r *Renderer) drawEjectPanel(img *image.RGBA, b containerist.Block, state, msg string, err bool, name string, dy, px, panelTop int, muted color.Color) {
 	right := r.Width - 12
 	title, body := readStringField(b.Fields, "ejectTitle"), fieldList(b, "ejectLines", "text")
 	if title == "" {
@@ -2060,7 +2077,7 @@ func (r *Renderer) drawEjectPanel(img *image.RGBA, b containerist.Block, state, 
 		c = errorRed
 	}
 	for _, ln := range wrapLines(msg, (right-px)/7) {
-		r.drawText(img, ln, px, y, c)
+		r.drawRising(img, ln, px, y, dy, c)
 		y += 18
 	}
 }

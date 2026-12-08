@@ -318,7 +318,7 @@ choiceButtons:
 // Every status line stays inside the panel, even with long names.
 func TestCloneLinesFitThePanel(t *testing.T) {
 	long := strings.Repeat("Sehr lange Namen ", 8) + "· ABCD"
-	lines := wrapClipped([]cloneLine{{"Read this cartridge: " + long + ", 142 game files", nil}, {"A clone is running", nil}}, 32, 3)
+	lines := wrapClipped([]cloneLine{{"Read this cartridge: " + long + ", 142 game files", nil, false}, {"A clone is running", nil, false}}, 32, 3)
 	if len(lines) != 3 {
 		t.Fatalf("%d lines, want 3", len(lines))
 	}

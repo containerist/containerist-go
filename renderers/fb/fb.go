@@ -443,6 +443,17 @@ func (r *Renderer) drawText(img *image.RGBA, text string, x, y int, c color.Colo
 	}
 }
 
+// drawRising draws an outcome line dy px below its place (motion), cut to
+// the line's own box: it rises out of nothing, over nothing else.
+func (r *Renderer) drawRising(img *image.RGBA, s string, x, y, dy int, c color.Color) {
+	if dy == 0 {
+		r.drawText(img, s, x, y, c)
+		return
+	}
+	box := image.Rect(0, y-12, r.Width, y+4).Intersect(img.Bounds())
+	r.drawText(img.SubImage(box).(*image.RGBA), s, x, y+dy, c)
+}
+
 // drawTextLarge draws the same 7×13 font but doubled in width for a
 // "big" effect - basicfont has no large face built in.
 func (r *Renderer) drawTextLarge(img *image.RGBA, text string, x, y int, c color.Color) {

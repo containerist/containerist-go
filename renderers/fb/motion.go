@@ -28,19 +28,22 @@ import (
 //
 // An open dialog always dims what is behind it.
 type motion struct {
-	towerDX, towerDY int
-	listDX, listDY   int
-	buttonDX         int
-	press            int
-	unroll           string
-	ghost, ghostSide string // the deleted row, drawn at ghostAt in that list ("cart" | "nest")
-	ghostAt          int
-	pinch            int  // px cut off the ghost's top and bottom; 10 draws the line
-	ghostFold        bool // the ghost's slot half high, empty
-	landGame         string
-	landSide         string
-	landDY           int
-	landWhite        bool
+	towerDX, towerDY   int
+	listDX, listDY     int
+	buttonDX           int
+	press              int
+	unroll             string
+	ghost, ghostSide   string // the deleted row, drawn at ghostAt in that list ("cart" | "nest")
+	ghostAt            int
+	pinch              int  // px cut off the ghost's top and bottom; 10 draws the line
+	ghostFold          bool // the ghost's slot half high, empty
+	landGame           string
+	landSide           string
+	landDY             int
+	landWhite          bool
+	lineDY             int // px every outcome line sits below its place
+	failBarOn          bool
+	failBar, failBarDX int // the failed copy's bar: shown, permille, px sideways
 }
 
 func readMotion(b containerist.Block) motion {
@@ -55,6 +58,8 @@ func readMotion(b containerist.Block) motion {
 		ghostFold: readStringField(b.Fields, "ghostFold") != "",
 		landGame:  readStringField(b.Fields, "landGame"), landSide: readStringField(b.Fields, "landSide"),
 		landDY: readIntField(b.Fields, "landDY"), landWhite: readStringField(b.Fields, "landWhite") != "",
+		lineDY: readIntField(b.Fields, "lineDY"), failBarOn: readStringField(b.Fields, "failBarOn") != "",
+		failBar: readIntField(b.Fields, "failBar"), failBarDX: readIntField(b.Fields, "failBarDX"),
 	}
 }
 
