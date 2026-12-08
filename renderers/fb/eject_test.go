@@ -110,10 +110,15 @@ choiceButtons:
 ---
 `, 1)
 	img := renderBG(t, dialog, 960, 360)
-	if n := countIn(img, r.Accent, 244, 360-20, 960, 360); n != 0 {
+	// Behind the open dialog the footer is dimmed.
+	dot := image.NewRGBA(image.Rect(0, 0, 1, 1))
+	dot.Set(0, 0, r.Accent)
+	r.dim(dot)
+	dimAccent := dot.RGBAAt(0, 0)
+	if n := countIn(img, dimAccent, 244, 360-20, 960, 360); n != 0 {
 		t.Fatalf("cartridge state runs into the dialog hint: %d accent pixels", n)
 	}
-	if n := countIn(img, r.Accent, 20, 360-40, 240, 360-20); n == 0 {
+	if n := countIn(img, dimAccent, 20, 360-40, 240, 360-20); n == 0 {
 		t.Fatal("cartridge state missing above the Wi-Fi line")
 	}
 }

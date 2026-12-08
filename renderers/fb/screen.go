@@ -471,7 +471,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 
 	tx := 20
 	floorH := floorHeight(r.Height)
-	geom := towerGeom{tx: tx, tw: 150, floorH: floorH, depth: 34}
+	mo := readMotion(b)
+	geom := towerGeom{tx: tx, tw: 150, floorH: floorH, depth: 34, nudgeX: mo.towerDX, nudgeY: mo.towerDY}
 	const tabH = 20
 	if tabs {
 		geom.dy = tabH // room for the tab row between the roof and the top edge
@@ -521,6 +522,15 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	if r.drawWifiFooter(nil, b, tx, r.Width-12, px, towerBot, muted) {
 		lift = 16
 	}
+	// An open dialog is drawn on its own layer, over this screen dimmed.
+	var layer *image.RGBA
+	if dialogFields(b) {
+		layer = r.newLayer()
+		if !r.drawScreenDialog(layer, b, selected, tabs, nestData, px, panelTop, muted, line, mo) {
+			layer = nil
+		}
+	}
+	hintRow = layer != nil
 	switch {
 	case selected == "os":
 		r.drawSystemPanel(img, b, px, panelTop, muted, line)
@@ -532,48 +542,18 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	case selected == "home", selected == "os:connect":
 		r.drawConnectPanel(img, b, px, panelTop, muted, line)
 	case selected == "os:clone":
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 { // a discard dialog
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
-		hintRow = r.drawClonePanel(img, b, px, panelTop, muted, line)
+		hintRow = r.drawClonePanel(img, b, px, panelTop, muted, line) || hintRow
 	case selected == "os:extras":
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
 		note := listNote{text: readStringField(b.Fields, "restartMsg"), err: readStringField(b.Fields, "restartMsg") != ""}
 		if readStringField(b.Fields, "restarting") != "" {
 			note = listNote{text: "Restarting in cartridge mode..."}
 		}
-		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "EXTRAS"), strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "EXTRAS"), strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift).moved(mo))
 	case selected == "os:poweroff":
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
 		r.drawPowerPanel(img, b, readStringField(b.Fields, "poweringOff") != "", readStringField(b.Fields, "rebooting") != "", readStringField(b.Fields, "canReboot") != "", readStringField(b.Fields, "powerMsg"), px, panelTop, muted)
 	case selected == "os:eject":
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
 		r.drawEjectPanel(img, b, readStringField(b.Fields, "cartState"), readStringField(b.Fields, "ejectMsg"), readStringField(b.Fields, "ejectMsgErr") != "", readStringField(b.Fields, "cartName"), px, panelTop, muted)
 	case selected == "os:nest":
-		if readStringField(b.Fields, "entry") != "" {
-			hintRow = true
-			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
-			break
-		}
-		if cb := asSlice(f["choiceButtons"]); len(cb) > 0 {
-			hintRow = true
-			r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), strSlice(cb, "label"), readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
 		note := listNote{text: readStringField(b.Fields, "nestMsg"), err: readStringField(b.Fields, "nestMsgErr") != "",
 			awayText: orStr(readStringField(b.Fields, "nestAwayText"), "not found"), currentTag: readStringField(b.Fields, "nestConnectedText"), emptyText: readStringField(b.Fields, "emptyText")}
 		// Clip names so " *" plus the longest suffix (" - connected" / "  not found")
@@ -590,23 +570,8 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			note.currentAt = append(note.currentAt, fieldSet(n, "current"))
 			note.currentText = append(note.currentText, readStringField(n, "currentText"))
 		}
-		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "NEST"), names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "NEST"), names, panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift).moved(mo))
 	case selected == "os:wifi":
-		if readStringField(b.Fields, "entry") != "" {
-			hintRow = true
-			r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
-			break
-		}
-		if ds := readStringField(b.Fields, "disconnectSsid"); ds != "" {
-			hintRow = true
-			r.drawDisconnectPanel(img, b, ds, readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
-		if ks := readStringField(b.Fields, "knownSsid"); ks != "" {
-			hintRow = true
-			r.drawKnownPanel(img, b, ks, readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
-			break
-		}
 		note := listNote{text: readStringField(b.Fields, "wifiMsg"), err: readStringField(b.Fields, "wifiMsgErr") != "",
 			awayText: readStringField(b.Fields, "wifiAwayText"), currentTag: readStringField(b.Fields, "wifiConnectedText"), emptyText: readStringField(b.Fields, "emptyText")}
 		for _, n := range asSlice(f["networks"]) {
@@ -616,7 +581,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		if readStringField(b.Fields, "connected") != "" {
 			note.current = readStringField(b.Fields, "ssid") // tagged "connected" in the list
 		}
-		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "WI-FI"), strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "WI-FI"), strSlice(asSlice(f["networks"]), "ssid"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift).moved(mo))
 	case nestData && selected != "":
 		// tabs on a game floor: the current side's list in the one panel
 		note := listNote{clip: true}
@@ -630,10 +595,6 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		applyCopyStatus(b, &note, (pr-px)/7)
 		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
 		switch {
-		case readStringField(b.Fields, "replaceGame") != "":
-			r.drawReplacePanel(img, readStringField(b.Fields, "replaceGame"), readIntField(b.Fields, "replaceCursor"), px, pr, panelTop, muted, line)
-		case readStringField(b.Fields, "deleteGame") != "":
-			r.drawDeleteFields(img, b, px, pr, panelTop, muted, line)
 		case nestSide && (offline || loading):
 			word := strings.ToLower(depotLabel(b))
 			msg := word + " offline"
@@ -642,7 +603,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 			}
 			r.drawText(img, msg, px+(pr-px-len(msg)*7)/2, r.Height/2, muted)
 		default:
-			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note.lifted(lift))
+			r.drawPanelList(img, strings.ToUpper(selected), items, index, focusRight, px, pr, panelTop, muted, line, note.lifted(lift).moved(mo))
 		}
 	default: // a game system
 		note := listNote{clip: true}
@@ -650,18 +611,63 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		items = unfold(items, &note, members, panelIndex, focusRight)
 		pr := r.Width - 12
 		applyCopyStatus(b, &note, (pr-px)/7) // no depot: only a delete's outcome
-		if readStringField(b.Fields, "deleteGame") != "" {
-			r.drawDeleteFields(img, b, px, pr, panelTop, muted, line)
-			break
-		}
-		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, pr, panelTop, muted, line, note.lifted(lift))
+		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, pr, panelTop, muted, line, note.lifted(lift).moved(mo))
 	}
 	footerRight := r.Width - 12
 	if hintRow {
 		footerRight = px - 14
 	}
 	r.drawWifiFooter(img, b, tx, footerRight, px, towerBot, muted)
+	if layer != nil {
+		r.overlayDialog(img, layer, px-dialogPad, r.Width-12+dialogPad, panelTop, mo)
+	}
 	return r.Height
+}
+
+// dialogFields reports whether the block carries an open dialog; the floor
+// decides whether it shows (drawScreenDialog).
+func dialogFields(b containerist.Block) bool {
+	f, _ := b.Fields.(map[string]any)
+	if cb, _ := f["choiceButtons"].([]any); len(cb) > 0 {
+		return true
+	}
+	for _, k := range []string{"entry", "disconnectSsid", "knownSsid", "replaceGame", "deleteGame"} {
+		if readStringField(b.Fields, k) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// drawScreenDialog draws the classic screen's open dialog on img, a layer
+// (overlayDialog puts it over the screen); false when the selected floor
+// shows none.
+func (r *Renderer) drawScreenDialog(img *image.RGBA, b containerist.Block, selected string, tabs, nestData bool, px, panelTop int, muted, line color.Color, mo motion) bool {
+	f, _ := b.Fields.(map[string]any)
+	asSlice := func(v any) []any { s, _ := v.([]any); return s }
+	var labels []string
+	for _, v := range asSlice(f["choiceButtons"]) {
+		labels = append(labels, fieldStr(v, "label"))
+	}
+	game := selected != "" && selected != "os" && selected != "home" && !strings.HasPrefix(selected, "os:")
+	pr := r.Width - 12
+	switch {
+	case readStringField(b.Fields, "entry") != "" && (selected == "os:nest" || selected == "os:wifi"):
+		r.drawKeyboardPanel(img, b, keyRows(asSlice(f["keys"])), px, panelTop, muted, line)
+	case len(labels) > 0 && (selected == "os:clone" || selected == "os:extras" || selected == "os:poweroff" || selected == "os:eject" || selected == "os:nest"):
+		r.drawChoicePanel(img, readStringField(b.Fields, "choiceTitle"), readStringField(b.Fields, "choiceSubject"), readStringField(b.Fields, "choiceTag"), readStringField(b.Fields, "choiceText"), labels, readIntField(b.Fields, "choiceCursor"), choiceHint(tabs), px, panelTop, muted, line, mo)
+	case selected == "os:wifi" && readStringField(b.Fields, "disconnectSsid") != "":
+		r.drawDisconnectPanel(img, b, readStringField(b.Fields, "disconnectSsid"), readStringField(b.Fields, "hotspotSsid"), readIntField(b.Fields, "disconnectCursor"), choiceHint(tabs), px, panelTop, muted, line)
+	case selected == "os:wifi" && readStringField(b.Fields, "knownSsid") != "":
+		r.drawKnownPanel(img, b, readStringField(b.Fields, "knownSsid"), readIntField(b.Fields, "knownCursor"), choiceHint(tabs), px, panelTop, muted, line)
+	case game && nestData && readStringField(b.Fields, "replaceGame") != "":
+		r.drawReplacePanel(img, readStringField(b.Fields, "replaceGame"), readIntField(b.Fields, "replaceCursor"), px, pr, panelTop, muted, line, mo)
+	case game && readStringField(b.Fields, "deleteGame") != "":
+		r.drawDeleteFields(img, b, px, pr, panelTop, muted, line)
+	default:
+		return false
+	}
+	return true
 }
 
 // linkedFloors reads the nest view's linked floor list. Each floor carries
@@ -717,7 +723,8 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	offline := readStringField(b.Fields, "nestOffline") != ""
 	loading := readStringField(b.Fields, "nestLoading") != ""
 
-	_, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth}, focus != "left", muted, line)
+	mo := readMotion(b)
+	_, towerBot := r.drawTower(img, rows, towerGeom{tx: tx, tw: tw, floorH: floorH, depth: depth, nudgeX: mo.towerDX, nudgeY: mo.towerDY}, focus != "left", muted, line)
 	// The cartridge's name heads the CARTRIDGE column here (one line under
 	// the source), not the strip above the tower.
 
@@ -750,16 +757,26 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 
 	deleting := readStringField(b.Fields, "deleteGame") != ""
 	stashDelete := deleting && readStringField(b.Fields, "deleteSide") == "stash"
-	if rg := readStringField(b.Fields, "replaceGame"); rg != "" {
-		r.drawReplacePanel(img, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line)
-	} else if deleting && !stashDelete {
-		r.drawDeleteFields(img, b, c2x, c2r, panelTop, muted, line)
-	} else {
-		r.drawPanelList(img, title, cartItems, readIntField(b.Fields, "panelIndex"), focus == "right", c2x, c2r, panelTop, muted, line, cartNote)
+	// An open dialog is drawn on its own layer, over this screen dimmed: the
+	// cartridge column's, or the nest column's for a stash delete.
+	var layer *image.RGBA
+	lx0, lx1 := c2x, c2r
+	if dialogFields(b) {
+		layer = r.newLayer()
+		switch rg := readStringField(b.Fields, "replaceGame"); {
+		case rg != "":
+			r.drawReplacePanel(layer, rg, readIntField(b.Fields, "replaceCursor"), c2x, c2r, panelTop, muted, line, mo)
+		case stashDelete:
+			r.drawDeleteFields(layer, b, c3x, c3r, panelTop, muted, line)
+			lx0, lx1 = c3x, c3r
+		case deleting:
+			r.drawDeleteFields(layer, b, c2x, c2r, panelTop, muted, line)
+		default:
+			layer = nil
+		}
 	}
-	if stashDelete {
-		r.drawDeleteFields(img, b, c3x, c3r, panelTop, muted, line)
-	} else if offline || loading {
+	r.drawPanelList(img, title, cartItems, readIntField(b.Fields, "panelIndex"), focus == "right", c2x, c2r, panelTop, muted, line, cartNote.moved(mo))
+	if offline || loading {
 		// the message replaces the nest list, centred in column 3
 		word := strings.ToLower(depot)
 		msg := word + " offline"
@@ -774,10 +791,13 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		draw.Draw(img, image.Rect(c3x, panelTop+6, c3r, panelTop+8), &image.Uniform{sc}, image.Point{}, draw.Src)
 		r.drawText(img, msg, c3x+(c3r-c3x-len(msg)*7)/2, r.Height/2, muted)
 	} else {
-		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote)
+		r.drawPanelList(img, title, nestItems, readIntField(b.Fields, "nestIndex"), focus == "nest", c3x, c3r, panelTop, muted, line, nestNote.moved(mo))
 	}
 
 	r.drawWifiFooter(img, b, margin, r.Width-12, margin, towerBot, muted)
+	if layer != nil {
+		r.overlayDialog(img, layer, lx0-dialogPad, lx1+dialogPad, panelTop-14, mo) // over the column's source line too
+	}
 	return r.Height
 }
 
@@ -876,7 +896,7 @@ func (r *Renderer) drawTabs(img *image.RGBA, tx, tw, y, h int, side, depot strin
 
 // drawReplacePanel asks whether to replace a cartridge game with nest's
 // differing copy: [Replace] [Cancel], the cursor's button in yellow.
-func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr, panelTop int, muted, line color.Color, mo motion) {
 	r.drawTextLarge(img, "REPLACE?", px, panelTop+18, r.Accent)
 	hline(img, px, pr, panelTop+27, r.Foreground)
 	cols := (pr - px) / 7
@@ -891,21 +911,20 @@ func (r *Renderer) drawReplacePanel(img *image.RGBA, game string, cursor, px, pr
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(bx, by-14, bx+70, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, bx+(70-len(label)*7)/2, by+2, fg)
+		r.drawButton(img, image.Rect(bx, by-14, bx+70, by+8), label, (70-len(label)*7)/2, 16, bg, fg, i == cursor, mo)
 	}
 }
 
 // drawDeleteFields draws the DELETE? dialog from the block's delete fields.
 func (r *Renderer) drawDeleteFields(img *image.RGBA, b containerist.Block, px, pr, panelTop int, muted, line color.Color) {
-	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteFrom"), readStringField(b.Fields, "deleteFilesText"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line)
+	r.drawDeletePanel(img, readStringField(b.Fields, "deleteGame"), readStringField(b.Fields, "deleteFrom"), readStringField(b.Fields, "deleteFilesText"), readIntField(b.Fields, "deleteCursor"), px, pr, panelTop, muted, line, readMotion(b))
 }
 
 // drawDeletePanel asks before deleting a game from the cartridge or the
 // stash, drawn like drawReplacePanel: the game, where from, a set's other
 // files (the producer's words; no line when empty), then [Delete] [Cancel],
 // the cursor's button in yellow.
-func (r *Renderer) drawDeletePanel(img *image.RGBA, game, from, filesText string, cursor, px, pr, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawDeletePanel(img *image.RGBA, game, from, filesText string, cursor, px, pr, panelTop int, muted, line color.Color, mo motion) {
 	r.drawTextLarge(img, "DELETE?", px, panelTop+18, r.Accent)
 	hline(img, px, pr, panelTop+27, r.Foreground)
 	cols := (pr - px) / 7
@@ -922,8 +941,7 @@ func (r *Renderer) drawDeletePanel(img *image.RGBA, game, from, filesText string
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(bx, by-14, bx+70, by+8), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, bx+(70-len(label)*7)/2, by+2, fg)
+		r.drawButton(img, image.Rect(bx, by-14, bx+70, by+8), label, (70-len(label)*7)/2, 16, bg, fg, i == cursor, mo)
 	}
 }
 
@@ -932,6 +950,7 @@ func (r *Renderer) drawDeletePanel(img *image.RGBA, game, from, filesText string
 type towerGeom struct {
 	tx, tw, floorH, depth int
 	dy                    int // shift the whole tower down (room for the tab row)
+	nudgeX, nudgeY        int // px the selected floor sits off its place (motion)
 }
 
 // Presence marks (nest view): small squares just left of the chevron,
@@ -1039,16 +1058,19 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 		}
 	}
 
+	// The selected floor is drawn last, on top, where the motion puts it
+	// (g.nudgeX, g.nudgeY); its own place first gets the idle look.
+	idle := func(rw towerRow) towerRow { rw.active = false; return rw }
+
 	// side faces first (so the front edges sit on top of them)
 	for j, rw := range rows {
 		y0 := rowY(j)
-		sideBand(y0, y0+floorH, rowSide(rw))
+		sideBand(y0, y0+floorH, rowSide(idle(rw)))
 	}
 	roof(towerTop, panelTopC)
 
 	// fronts: each row's face + groove, then its content.
-	for j, rw := range rows {
-		y0 := rowY(j)
+	frontRow := func(rw towerRow, y0 int) {
 		var front, txt color.Color
 		switch {
 		case rw.kind == kItem && rw.missing:
@@ -1124,6 +1146,19 @@ func (r *Renderer) drawTower(img *image.RGBA, rows []towerRow, g towerGeom, park
 				chevron()
 			}
 		}
+	}
+	for j, rw := range rows {
+		frontRow(idle(rw), rowY(j))
+	}
+	for j, rw := range rows {
+		if !rw.active {
+			continue
+		}
+		tx, fr, sideX = tx+g.nudgeX, fr+g.nudgeX, sideX+g.nudgeX // the closures draw from these
+		y0 := rowY(j) + g.nudgeY
+		sideBand(y0, y0+floorH, rowSide(rw))
+		frontRow(rw, y0)
+		tx, fr, sideX = tx-g.nudgeX, fr-g.nudgeX, sideX-g.nudgeX
 	}
 
 	// outline per block: front rectangle + receding edges; the roof's back
@@ -1350,7 +1385,11 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			}
 			name = clipRow(name, (pr-nx)/7-2, tail, sl.index < len(note.member) && note.member[sl.index])
 		}
-		r.drawText(img, name, nx, y, c)
+		if focused && sl.index == sel {
+			r.drawText(img, name, nx+note.dx, y+note.dy, c) // the motion moves the focused selection
+		} else {
+			r.drawText(img, name, nx, y, c)
+		}
 		if away {
 			at := note.awayText
 			if at == "" {
@@ -1528,11 +1567,18 @@ type listNote struct {
 	member      []bool  // games: a set's file, clipped keeping its end ("(Track 02).bin")
 	textName    string  // the game named in text: the part a clip shortens (clipAround)
 	lift        int     // px the status line moves up: the footer wrapped into the column
+	dx, dy      int     // px the focused selection sits off its row (motion)
 }
 
 // lifted is n with its status line lift px higher.
 func (n listNote) lifted(lift int) listNote {
 	n.lift = lift
+	return n
+}
+
+// moved is n with its focused selection off its place as the motion says.
+func (n listNote) moved(mo motion) listNote {
+	n.dx, n.dy = mo.listDX, mo.listDY
 	return n
 }
 
@@ -1682,7 +1728,7 @@ func fieldList(b containerist.Block, k, key string) []string {
 // and its tag after a dash (accent), the sentence's lines, the buttons. The
 // first button keeps an accent label while not selected when primary; the
 // third (Retype password) sits apart at the right edge.
-func (r *Renderer) drawWifiDialog(img *image.RGBA, ssid string, w dialogWords, primary bool, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawWifiDialog(img *image.RGBA, ssid string, w dialogWords, primary bool, cursor int, hint string, px, panelTop int, muted, line color.Color, mo motion) {
 	right := r.Width - 12
 	r.drawTextLarge(img, w.title, px, panelTop+18, r.Accent)
 	hline(img, px, right, panelTop+27, r.Foreground)
@@ -1714,8 +1760,7 @@ func (r *Renderer) drawWifiDialog(img *image.RGBA, ssid string, w dialogWords, p
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(x, y, x+bw, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, x+14, y+17, fg)
+		r.drawButton(img, image.Rect(x, y, x+bw, y+26), label, 14, 17, bg, fg, i == cursor, mo)
 		x += bw + 12
 	}
 	r.drawText(img, clipText(hint, (right-px)/7), px, r.Height-12, muted)
@@ -1732,7 +1777,7 @@ func (r *Renderer) drawDisconnectPanel(img *image.RGBA, b containerist.Block, ss
 	}
 	w := readDialogWords(b, "disconnect", dialogWords{title: "WI-FI", tag: "connected",
 		lines: []string{"Disconnect? The RooK switches back", back}, buttons: []string{"Disconnect", "Cancel"}})
-	r.drawWifiDialog(img, ssid, w, false, cursor, hint, px, panelTop, muted, line)
+	r.drawWifiDialog(img, ssid, w, false, cursor, hint, px, panelTop, muted, line, readMotion(b))
 }
 
 // drawKnownPanel offers to join a saved network without typing its
@@ -1743,14 +1788,14 @@ func (r *Renderer) drawDisconnectPanel(img *image.RGBA, b containerist.Block, ss
 func (r *Renderer) drawKnownPanel(img *image.RGBA, b containerist.Block, ssid string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
 	w := readDialogWords(b, "known", dialogWords{title: "WI-FI", tag: "saved",
 		lines: []string{"The RooK knows this network."}, buttons: []string{"Connect", "Cancel", "Retype password"}})
-	r.drawWifiDialog(img, ssid, w, true, cursor, hint, px, panelTop, muted, line)
+	r.drawWifiDialog(img, ssid, w, true, cursor, hint, px, panelTop, muted, line, readMotion(b))
 }
 
 // drawChoicePanel is the generic choice dialog (Nest connect): the layout of
 // drawKnownPanel with caller-supplied title, subject, tag, sentence and
 // buttons. The first button keeps an accent label while not selected; the
 // selected one is accent-filled.
-func (r *Renderer) drawChoicePanel(img *image.RGBA, title, subject, tag, text string, buttons []string, cursor int, hint string, px, panelTop int, muted, line color.Color) {
+func (r *Renderer) drawChoicePanel(img *image.RGBA, title, subject, tag, text string, buttons []string, cursor int, hint string, px, panelTop int, muted, line color.Color, mo motion) {
 	right := r.Width - 12
 	cols := (right - px) / 7
 	r.drawTextLarge(img, title, px, panelTop+18, r.Accent)
@@ -1780,8 +1825,7 @@ func (r *Renderer) drawChoicePanel(img *image.RGBA, title, subject, tag, text st
 		if i == cursor {
 			bg, fg = r.Accent, r.OnAccent
 		}
-		draw.Draw(img, image.Rect(x, y, x+w, y+26), &image.Uniform{bg}, image.Point{}, draw.Src)
-		r.drawText(img, label, x+14, y+17, fg)
+		r.drawButton(img, image.Rect(x, y, x+w, y+26), label, 14, 17, bg, fg, i == cursor, mo)
 		x += w + 12
 	}
 	r.drawText(img, clipText(hint, cols), px, r.Height-12, muted)

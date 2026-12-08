@@ -67,6 +67,13 @@ func TestDeletePanelGoldens(t *testing.T) {
 // it), and writes a copy to dir when set.
 func deleteGolden(t *testing.T, name string, got *image.RGBA, dir string) {
 	t.Helper()
+	pngGolden(t, "delete", name, got, dir)
+}
+
+// pngGolden compares got with testdata/<folder>/<name>.png (-update writes
+// it), and writes a copy to dir as <folder>-<name>.png when set.
+func pngGolden(t *testing.T, folder, name string, got *image.RGBA, dir string) {
+	t.Helper()
 	save := func(path string) {
 		var buf bytes.Buffer
 		if err := png.Encode(&buf, got); err != nil {
@@ -76,17 +83,17 @@ func deleteGolden(t *testing.T, name string, got *image.RGBA, dir string) {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join("testdata", "delete", name+".png")
+	path := filepath.Join("testdata", folder, name+".png")
 	if *update {
 		os.MkdirAll(filepath.Dir(path), 0o755)
 		save(path)
 	}
 	if dir != "" {
-		save(filepath.Join(dir, "delete-"+name+".png"))
+		save(filepath.Join(dir, folder+"-"+name+".png"))
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		t.Fatalf("%s: no golden yet: run go test -run DeletePanelGoldens -update (%v)", name, err)
+		t.Fatalf("%s: no golden yet: run go test -update (%v)", name, err)
 	}
 	want, err := png.Decode(f)
 	f.Close()
@@ -96,7 +103,7 @@ func deleteGolden(t *testing.T, name string, got *image.RGBA, dir string) {
 	w := image.NewRGBA(want.Bounds())
 	draw.Draw(w, w.Bounds(), want, image.Point{}, draw.Src)
 	if !bytes.Equal(w.Pix, got.Pix) {
-		t.Errorf("%s: the delete dialog changed", name)
+		t.Errorf("%s/%s: the picture changed", folder, name)
 	}
 }
 
