@@ -29,6 +29,7 @@ import (
 	"image/png"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -56,6 +57,10 @@ type Renderer struct {
 	OnAccent      color.Color // text drawn on top of Accent (e.g. the title bar)
 	Secondary     color.Color // secondary accent for list/nav items
 	Title         string      // the top line; "" (the default) draws none: the framework names no instance
+
+	lastMu  sync.Mutex
+	last    Response // the last frame RenderPlace drew
+	lastKey string   // what it was drawn from (frameKey)
 }
 
 // New returns a renderer with sensible defaults for a small TFT-shaped
@@ -77,24 +82,18 @@ func New() *Renderer {
 // parts and requestArgs follow the same arg-lifecycle convention as
 // the html renderer's RenderPlace.
 func (r *Renderer) RenderPlace(c *containerist.Core, p containerist.Place, parts []string, requestArgs map[string]any) Response {
-	img := image.NewRGBA(image.Rect(0, 0, r.Width, r.Height))
-	draw.Draw(img, img.Bounds(), &image.Uniform{r.Background}, image.Point{}, draw.Src)
-
-	// Title: a slim breadcrumb in the accent color on the normal
-	// background — no filled bar; it doesn't need the prominence.
-	r.drawText(img, r.Title, 12, 16, r.Accent)
-
-	y := 28
-
+	// Ask every container first: the picture follows from the CTN and the
+	// canvas alone, so an unchanged place returns the last frame undrawn.
+	var pieces []placePiece
 	for _, region := range p.Regions {
 		if region.Mode != "fixed" && region.Mode != "" {
-			y = r.drawLine(img, fmt.Sprintf("[region %q mode %q: deferred]", region.Name, region.Mode), y, r.Foreground)
+			pieces = append(pieces, placePiece{line: fmt.Sprintf("[region %q mode %q: deferred]", region.Name, region.Mode)})
 			continue
 		}
 
 		for _, ref := range region.Containers {
 			if ref.Prefix != "" {
-				y = r.drawLine(img, fmt.Sprintf("[%s ref: %s - deferred]", ref.Prefix, ref.Name), y, r.Foreground)
+				pieces = append(pieces, placePiece{line: fmt.Sprintf("[%s ref: %s - deferred]", ref.Prefix, ref.Name)})
 				continue
 			}
 
@@ -107,13 +106,53 @@ func (r *Renderer) RenderPlace(c *containerist.Core, p containerist.Place, parts
 				args[k] = v
 			}
 
-			ctn := c.Ctn(ref.Name, args)
-			for _, b := range containerist.ParseCTN(ctn) {
-				y = r.dispatchBlock(img, b, y)
-				if y >= r.Height-8 {
-					// Out of vertical space; truncate.
-					return r.encode(img)
-				}
+			pieces = append(pieces, placePiece{ctn: c.Ctn(ref.Name, args)})
+		}
+	}
+
+	key := r.frameKey(pieces)
+	r.lastMu.Lock()
+	defer r.lastMu.Unlock()
+	if r.last.Body != nil && key == r.lastKey {
+		return r.last
+	}
+	r.last, r.lastKey = r.drawPieces(pieces), key
+	return r.last
+}
+
+// placePiece is one container's CTN, or the line drawn in its stead.
+type placePiece struct{ line, ctn string }
+
+// frameKey is everything a frame is drawn from: the canvas and the pieces.
+func (r *Renderer) frameKey(pieces []placePiece) string {
+	var k strings.Builder
+	fmt.Fprintf(&k, "%d %d %v %v %v %v %v %q\n", r.Width, r.Height, r.Background, r.Foreground, r.Accent, r.OnAccent, r.Secondary, r.Title)
+	for _, pc := range pieces {
+		fmt.Fprintf(&k, "%q %d\n%s", pc.line, len(pc.ctn), pc.ctn)
+	}
+	return k.String()
+}
+
+// drawPieces draws the title and the pieces top to bottom.
+func (r *Renderer) drawPieces(pieces []placePiece) Response {
+	img := image.NewRGBA(image.Rect(0, 0, r.Width, r.Height))
+	draw.Draw(img, img.Bounds(), &image.Uniform{r.Background}, image.Point{}, draw.Src)
+
+	// Title: a slim breadcrumb in the accent color on the normal
+	// background — no filled bar; it doesn't need the prominence.
+	r.drawText(img, r.Title, 12, 16, r.Accent)
+
+	y := 28
+	for _, pc := range pieces {
+		if pc.ctn == "" && pc.line != "" {
+			y = r.drawLine(img, pc.line, y, r.Foreground)
+			continue
+		}
+		for _, b := range containerist.ParseCTN(pc.ctn) {
+			y = r.dispatchBlock(img, b, y)
+			if y >= r.Height-8 {
+				// Out of vertical space; truncate.
+				return r.encode(img)
 			}
 		}
 	}
