@@ -1344,15 +1344,15 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 	}
 	const rowH = 22
+	nx := px // a list that marks "on both sides" leads its rows with a gutter
+	if len(note.both) > 0 {
+		nx = px + 12
+	}
 	// ghost draws the deleted row at y (motion: it is gone from items) and
 	// returns where the next row goes: a row lower, half a row when folded.
 	ghost := func(y int) int {
 		if note.ghostFold {
 			return y + rowH/2
-		}
-		nx := px
-		if len(note.both) > 0 {
-			nx = px + 12
 		}
 		name := note.ghost
 		if note.clip {
@@ -1395,10 +1395,6 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 	}
 	if note.ghost != "" && win > 2 {
 		win -= 2 // room for the ghost's row, window kept odd
-	}
-	nx := px
-	if len(note.both) > 0 {
-		nx = px + 12
 	}
 	y := top
 	for _, sl := range windowList(len(items), sel, win) {

@@ -64,6 +64,93 @@ func TestGhostPushesRowsDown(t *testing.T) {
 	if d := diffBox(a, g); d.Min.X < 244 {
 		t.Fatalf("the ghost reaches into the tower: %v", d)
 	}
+	// the row after the ghost (Tekken 3, text and rule) sits a row lower, half a row folded
+	band := image.Rect(244, 90, 780, 110)
+	if !sameBand(a, band, g, 22) || !sameBand(a, band, f, 11) {
+		t.Fatal("the row after the ghost is not 22 px lower (11 folded)")
+	}
+	before := image.Rect(244, 46, 780, 68) // the row before it never moves
+	if !sameBand(a, before, g, 0) || !sameBand(a, before, f, 0) {
+		t.Fatal("the row before the ghost moved")
+	}
+}
+
+// sameBand reports whether b, dy px lower, shows what a shows in band.
+func sameBand(a *image.RGBA, band image.Rectangle, b *image.RGBA, dy int) bool {
+	for y := band.Min.Y; y < band.Max.Y; y++ {
+		for x := band.Min.X; x < band.Max.X; x++ {
+			if a.RGBAAt(x, y) != b.RGBAAt(x, y+dy) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// outcome fills the ghost and landing for its own side only, and shifts both
+// past the selection by the rows its unfolded set added.
+func TestListNoteOutcome(t *testing.T) {
+	list := []any{
+		map[string]any{"name": "A.bin"}, map[string]any{"name": "B.bin"}, map[string]any{"name": "C.bin"},
+	}
+	ghost := motion{ghost: "X.bin", ghostSide: "cart", ghostAt: 2, pinch: 5, ghostFold: true}
+	land := motion{landGame: "C.bin", landSide: "nest", landDY: -6, landWhite: true}
+	for _, c := range []struct {
+		name          string
+		mo            motion
+		side          string
+		unfolded, sel int
+		ghost         string
+		ghostAt       int
+		landAt        int
+	}{
+		{"ghost on its side", ghost, "cart", 0, 5, "X.bin", 2, -1},
+		{"ghost on the other side", ghost, "nest", 0, 5, "", 0, -1},
+		{"ghost after sel shifts", ghost, "cart", 3, 1, "X.bin", 5, -1},
+		{"ghost at sel stays", ghost, "cart", 3, 2, "X.bin", 2, -1},
+		{"ghost before sel stays", ghost, "cart", 3, 3, "X.bin", 2, -1},
+		{"land after sel shifts", land, "nest", 3, 1, "", 0, 5},
+		{"land before sel stays", land, "nest", 3, 2 + 1, "", 0, 2},
+		{"land on the other side", land, "cart", 0, 0, "", 0, -1},
+		{"land game missing", motion{landGame: "Z.bin", landSide: "cart", landDY: 3, landWhite: true}, "cart", 0, 0, "", 0, -1},
+		{"cart landing", motion{landGame: "A.bin", landSide: "cart", landDY: 3}, "cart", 3, 1, "", 0, 0},
+	} {
+		n := listNote{}.outcome(c.mo, c.side, list, c.unfolded, c.sel)
+		if n.ghost != c.ghost || n.landAt != c.landAt || c.ghost != "" && n.ghostAt != c.ghostAt {
+			t.Errorf("%s: ghost %q at %d, landAt %d; want %q at %d, %d", c.name, n.ghost, n.ghostAt, n.landAt, c.ghost, c.ghostAt, c.landAt)
+		}
+	}
+	n := listNote{}.outcome(land, "nest", list, 0, 0)
+	if n.landDY != -6 || !n.landWhite {
+		t.Errorf("landing lost its offset or white: %d %v", n.landDY, n.landWhite)
+	}
+	n = listNote{}.outcome(ghost, "cart", list, 0, 5)
+	if n.pinch != 5 || !n.ghostFold {
+		t.Errorf("ghost lost its pinch or fold: %d %v", n.pinch, n.ghostFold)
+	}
+}
+
+// A ghost with nothing else in the list, or after the last row, is drawn;
+// in the nest view it sits in its own column.
+func TestGhostEdges(t *testing.T) {
+	g := "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\n"
+	empty := "CTN: screen-systems\nselected: \"psx\"\nname: \"games\"\nfocus: \"right\"\npanelIndex: 0\n---\n"
+	a, b := renderCloneAt(t, empty, 800, 480), renderCloneAt(t, withMotion(empty, g+"ghostAt: 0\n"), 800, 480)
+	if d := diffBox(a, b); d.Empty() || d.Min.X < 244 || d.Min.Y < 44 {
+		t.Fatalf("an empty list's ghost: %v", d)
+	}
+	base := setsBlock("right", "1")
+	a = renderCloneAt(t, base, 800, 480)
+	b = renderCloneAt(t, withMotion(base, g+"ghostAt: 9\n"), 800, 480)
+	if d := diffBox(a, b); d.Empty() || d.Min.X < 244 || d.Max.Y < 224 {
+		t.Fatalf("a trailing ghost must draw a row after the last: %v", d)
+	}
+	nest := setsNestBlock("right", "1", "")
+	a = renderCloneAt(t, nest, 800, 480)
+	b = renderCloneAt(t, withMotion(nest, "ghostRow: \"Old.bin\"\nghostSide: \"nest\"\nghostAt: 0\n"), 800, 480)
+	if d := diffBox(a, b); d.Empty() || d.Min.X < 500 {
+		t.Fatalf("the nest ghost must stay in the depot column: %v", d)
+	}
 }
 
 // A tower nudge moves only the tower: the panel column stays as it is.
