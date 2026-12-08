@@ -765,7 +765,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 	}
 	applyCopyStatus(b, target, cells)
 	if mo.failBarOn {
-		target.failBar, target.failFrac, target.failDX = true, float64(mo.failBar)/1000, mo.failBarDX
+		target.failBar, target.failFrac, target.failDX = true, float64(min(max(mo.failBar, 0), 1000))/1000, mo.failBarDX
 	}
 
 	deleting := readStringField(b.Fields, "deleteGame") != ""

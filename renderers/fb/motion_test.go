@@ -216,4 +216,25 @@ func TestLineRiseStaysInItsBox(t *testing.T) {
 	if d.Empty() || d.Dy() > 20 {
 		t.Fatalf("the rise reaches out of its line: %v", d)
 	}
+	// the line's baseline is Height-38; its box runs 12 above to 4 below,
+	// and the rise is cut there (unclipped, 6 px down reaches 448)
+	if y := 480 - 38; d.Min.Y < y-12 || d.Max.Y > y+4 {
+		t.Fatalf("the rise is not cut to its box (%d..%d): %v", y-12, y+4, d)
+	}
+}
+
+// Progress never rises and a failed bar never shows over it.
+func TestFailBarSkipsProgress(t *testing.T) {
+	base := setsNestBlock("right", "1", setsCopying)
+	a := renderCloneAt(t, base, 800, 480)
+	b := renderCloneAt(t, withMotion(base, "failBarOn: 1\nfailBar: 600\nlineDY: 6\n"), 800, 480)
+	if !bytes.Equal(a.Pix, b.Pix) {
+		t.Fatalf("a copy in progress changed: %v", diffBox(a, b))
+	}
+	if countIn(b, errorRed, 244, 440, 800, 452) != 0 {
+		t.Fatal("red in the progress bar's rows")
+	}
+	if countIn(b, color.RGBA{45, 45, 53, 255}, 244, 446, 800, 452) == 0 {
+		t.Fatal("no progress bar track drawn: the check is vacuous")
+	}
 }

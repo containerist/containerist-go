@@ -25,6 +25,11 @@ import (
 //	ghostFold         flag: the ghost's slot half a row high, empty
 //	landGame          the copied row dropping into place, in list landSide
 //	landDY            its px off its place; landWhite: drawn white
+//	lineDY            px every outcome line sits below its place, cut to
+//	                  the line's own box
+//	failBarOn         flag: the failed copy's bar under its line
+//	failBar           that bar's red part, permille (0..1000)
+//	failBarDX         px the bar sits sideways
 //
 // An open dialog always dims what is behind it.
 type motion struct {

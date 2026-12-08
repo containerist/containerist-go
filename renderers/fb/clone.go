@@ -496,10 +496,11 @@ func (r *Renderer) drawClonePanel(img *image.RGBA, b containerist.Block, px, pan
 		r.drawEraseDialog(img, b, px, textTop-232, muted)
 		return false // the dialog has its own hint
 	}
+	rise := readMotion(b).lineDY
 	for i, ln := range wrapClipped(v.lines, cols, lines) {
 		dy := 0
 		if ln.rise {
-			dy = readMotion(b).lineDY
+			dy = rise
 		}
 		r.drawRising(img, ln.text, px, textTop+i*cloneLinePx, dy, ln.c)
 	}
