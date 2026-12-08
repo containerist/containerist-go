@@ -19,6 +19,12 @@ import (
 //	                  2: sunk, yellow again
 //	unroll            "half": the dialog's top half; "past": whole, 3 px
 //	                  low; "" settled
+//	ghostRow          a deleted row still drawn, in list ghostSide ("cart" |
+//	                  "nest"), at index ghostAt, yellow
+//	pinch             px cut off the ghost's top and bottom; 10 draws a line
+//	ghostFold         flag: the ghost's slot half a row high, empty
+//	landGame          the copied row dropping into place, in list landSide
+//	landDY            its px off its place; landWhite: drawn white
 //
 // An open dialog always dims what is behind it.
 type motion struct {
@@ -27,6 +33,14 @@ type motion struct {
 	buttonDX         int
 	press            int
 	unroll           string
+	ghost, ghostSide string // the deleted row, drawn at ghostAt in that list ("cart" | "nest")
+	ghostAt          int
+	pinch            int  // px cut off the ghost's top and bottom; 10 draws the line
+	ghostFold        bool // the ghost's slot half high, empty
+	landGame         string
+	landSide         string
+	landDY           int
+	landWhite        bool
 }
 
 func readMotion(b containerist.Block) motion {
@@ -36,6 +50,11 @@ func readMotion(b containerist.Block) motion {
 		buttonDX: readIntField(b.Fields, "buttonDX"),
 		press:    readIntField(b.Fields, "pressStep"),
 		unroll:   readStringField(b.Fields, "unroll"),
+		ghost:    readStringField(b.Fields, "ghostRow"), ghostSide: readStringField(b.Fields, "ghostSide"),
+		ghostAt: readIntField(b.Fields, "ghostAt"), pinch: readIntField(b.Fields, "pinch"),
+		ghostFold: readStringField(b.Fields, "ghostFold") != "",
+		landGame:  readStringField(b.Fields, "landGame"), landSide: readStringField(b.Fields, "landSide"),
+		landDY: readIntField(b.Fields, "landDY"), landWhite: readStringField(b.Fields, "landWhite") != "",
 	}
 }
 

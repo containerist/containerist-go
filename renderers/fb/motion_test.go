@@ -30,6 +30,12 @@ func TestMotionGoldens(t *testing.T) {
 		{"unroll-half", withMotion(deleteCart(), "unroll: \"half\"\n")},
 		{"unroll-past", withMotion(deleteCart(), "unroll: \"past\"\n")},
 		{"stash-half", withMotion(stash, "unroll: \"half\"\n")},
+		{"ghost-rest", withMotion(setsBlock("right", "1"), "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\n")},
+		{"ghost-pinch5", withMotion(setsBlock("right", "1"), "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\npinch: 5\n")},
+		{"ghost-pinch10", withMotion(setsBlock("right", "1"), "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\npinch: 10\n")},
+		{"ghost-fold", withMotion(setsBlock("right", "1"), "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\nghostFold: 1\n")},
+		{"land-up", withMotion(setsNestBlock("right", "1", ""), "landGame: \"Gran Turismo 2.bin\"\nlandSide: \"nest\"\nlandDY: -6\nlandWhite: 1\n")},
+		{"land-past", withMotion(setsNestBlock("right", "1", ""), "landGame: \"Gran Turismo 2.bin\"\nlandSide: \"nest\"\nlandDY: 3\nlandWhite: 1\n")},
 	} {
 		pngGolden(t, "motion", c.name, renderCloneAt(t, c.ctn, 800, 480), dir)
 	}
@@ -37,12 +43,26 @@ func TestMotionGoldens(t *testing.T) {
 
 // No motion and a zero motion draw the same frame.
 func TestMotionZeroIsSettled(t *testing.T) {
-	zero := "towerDX: 0\ntowerDY: 0\nlistDX: 0\nlistDY: 0\nbuttonDX: 0\npressStep: 0\nunroll: \"\"\n"
+	zero := "towerDX: 0\ntowerDY: 0\nlistDX: 0\nlistDY: 0\nbuttonDX: 0\npressStep: 0\nunroll: \"\"\nghostRow: \"\"\npinch: 0\nlandGame: \"\"\nlandDY: 0\n"
 	for _, ctn := range []string{setsBlock("left", "0"), setsBlock("right", "1"), deleteCart()} {
 		a, b := renderCloneAt(t, ctn, 800, 480), renderCloneAt(t, withMotion(ctn, zero), 800, 480)
 		if !bytes.Equal(a.Pix, b.Pix) {
 			t.Fatal("a zero motion changed the frame")
 		}
+	}
+}
+
+// A ghost row pushes the rows after it down by a row; folded, by half a row.
+func TestGhostPushesRowsDown(t *testing.T) {
+	base := setsBlock("right", "1")
+	a := renderCloneAt(t, base, 800, 480)
+	g := renderCloneAt(t, withMotion(base, "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\n"), 800, 480)
+	f := renderCloneAt(t, withMotion(base, "ghostRow: \"Crash Bandicoot.bin\"\nghostSide: \"cart\"\nghostAt: 1\nghostFold: 1\n"), 800, 480)
+	if bytes.Equal(a.Pix, g.Pix) || bytes.Equal(a.Pix, f.Pix) || bytes.Equal(g.Pix, f.Pix) {
+		t.Fatal("ghost, folded ghost and no ghost must all differ")
+	}
+	if d := diffBox(a, g); d.Min.X < 244 {
+		t.Fatalf("the ghost reaches into the tower: %v", d)
 	}
 }
 

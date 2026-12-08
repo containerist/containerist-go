@@ -585,12 +585,14 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 	case nestData && selected != "":
 		// tabs on a game floor: the current side's list in the one panel
 		note := listNote{clip: true}
-		list, index := asSlice(f["games"]), panelIndex
+		list, index, side := asSlice(f["games"]), panelIndex, "cart"
 		if nestSide {
-			list, index = asSlice(f["nestGames"]), readIntField(b.Fields, "nestIndex")
+			list, index, side = asSlice(f["nestGames"]), readIntField(b.Fields, "nestIndex"), "nest"
 		}
 		items, members := gameRows(list, &note, true)
+		n0 := len(items)
 		items = unfold(items, &note, members, index, focusRight)
+		note = note.outcome(mo, side, list, len(items)-n0, index)
 		pr := r.Width - 12
 		applyCopyStatus(b, &note, (pr-px)/7)
 		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
@@ -607,8 +609,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		}
 	default: // a game system
 		note := listNote{clip: true}
-		items, members := gameRows(asSlice(f["games"]), &note, false)
+		games := asSlice(f["games"])
+		items, members := gameRows(games, &note, false)
+		n0 := len(items)
 		items = unfold(items, &note, members, panelIndex, focusRight)
+		note = note.outcome(mo, "cart", games, len(items)-n0, panelIndex)
 		pr := r.Width - 12
 		applyCopyStatus(b, &note, (pr-px)/7) // no depot: only a delete's outcome
 		r.drawPanelList(img, strings.ToUpper(selected), items, panelIndex, focusRight, px, pr, panelTop, muted, line, note.lifted(lift).moved(mo))
@@ -743,10 +748,15 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		}
 		cartNote.subLine, nestNote.subLine = true, true // both lists start on the same row
 	}
-	cartItems, cartMembers := gameRows(asSlice(f["games"]), &cartNote, true)
+	cartRaw, nestRaw := asSlice(f["games"]), asSlice(f["nestGames"])
+	cartItems, cartMembers := gameRows(cartRaw, &cartNote, true)
+	n0 := len(cartItems)
 	cartItems = unfold(cartItems, &cartNote, cartMembers, readIntField(b.Fields, "panelIndex"), focus == "right")
-	nestItems, nestMembers := gameRows(asSlice(f["nestGames"]), &nestNote, true)
+	cartNote = cartNote.outcome(mo, "cart", cartRaw, len(cartItems)-n0, readIntField(b.Fields, "panelIndex"))
+	nestItems, nestMembers := gameRows(nestRaw, &nestNote, true)
+	n0 = len(nestItems)
 	nestItems = unfold(nestItems, &nestNote, nestMembers, readIntField(b.Fields, "nestIndex"), focus == "nest")
+	nestNote = nestNote.outcome(mo, "nest", nestRaw, len(nestItems)-n0, readIntField(b.Fields, "nestIndex"))
 
 	// Copy progress / outcome goes on the TARGET column.
 	target, cells := &nestNote, (c3r-c3x)/7
@@ -1333,15 +1343,49 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			draw.Draw(img, image.Rect(px, sy+5, px+filled, sy+8), &image.Uniform{r.Accent}, image.Point{}, draw.Src)
 		}
 	}
+	const rowH = 22
+	// ghost draws the deleted row at y (motion: it is gone from items) and
+	// returns where the next row goes: a row lower, half a row when folded.
+	ghost := func(y int) int {
+		if note.ghostFold {
+			return y + rowH/2
+		}
+		nx := px
+		if len(note.both) > 0 {
+			nx = px + 12
+		}
+		name := note.ghost
+		if note.clip {
+			name = clipRow(name, (pr-nx)/7-2, 0, false)
+		}
+		c := r.Secondary
+		if focused {
+			c = r.Accent // the cursor was on it
+		}
+		r.drawText(img, name, nx, y, c)
+		hline(img, px, pr, y+9, line)
+		if p := note.pinch; p > 0 {
+			bg := &image.Uniform{r.Background}
+			draw.Draw(img, image.Rect(px, y-12, pr, y-12+p), bg, image.Point{}, draw.Src)
+			draw.Draw(img, image.Rect(px, y+10-p, pr, y+10), bg, image.Point{}, draw.Src)
+			if p >= 10 {
+				hline(img, px, pr, y-1, r.Foreground)
+			}
+		}
+		return y + rowH
+	}
 	if len(items) == 0 {
 		empty := note.emptyText
 		if empty == "" {
 			empty = "(empty)"
 		}
-		r.drawText(img, empty, px, top, muted)
+		if note.ghost != "" {
+			ghost(top)
+		} else {
+			r.drawText(img, empty, px, top, muted)
+		}
 		return
 	}
-	const rowH = 22
 	win := (bottom - top) / rowH
 	if win < 1 {
 		win = 1
@@ -1349,8 +1393,18 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 	if win > 1 && win%2 == 0 {
 		win-- // odd window → a scrolled selection always sits dead-centre
 	}
+	if note.ghost != "" && win > 2 {
+		win -= 2 // room for the ghost's row, window kept odd
+	}
+	nx := px
+	if len(note.both) > 0 {
+		nx = px + 12
+	}
 	y := top
 	for _, sl := range windowList(len(items), sel, win) {
+		if sl.index >= 0 && note.ghost != "" && sl.index == note.ghostAt {
+			y = ghost(y)
+		}
 		if sl.index < 0 { // "+N more" indicator
 			r.drawTri(img, px+4, y-7, sl.moreDir, muted)
 			r.drawText(img, fmt.Sprintf("+%d more", sl.moreCnt), px+16, y, muted)
@@ -1365,19 +1419,15 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		if sl.index < len(note.warn) && note.warn[sl.index] {
 			c = warnAmber // an incomplete set, or its missing file
 		}
-		if focused && sl.index == sel && !(sl.index < len(note.dimmed) && note.dimmed[sl.index]) {
+		if focused && sl.index == sel && note.ghost == "" && !(sl.index < len(note.dimmed) && note.dimmed[sl.index]) {
 			c = r.Accent // yellow: the focused selection (no ">" — nothing to action yet)
 		}
 		name := items[sl.index]
 		if sl.index < len(note.saved) && note.saved[sl.index] {
 			name += " *" // saved: joins without a password
 		}
-		// A list that marks "on both sides" leads every row with a gutter: the
-		// mark sits there, so it reads as the row's, not the next column's.
-		nx := px
-		if len(note.both) > 0 {
-			nx = px + 12
-		}
+		// A list that marks "on both sides" leads every row with a gutter (nx):
+		// the mark sits there, so it reads as the row's, not the next column's.
 		if note.clip { // game lists; the Wi-Fi list stays unclipped
 			tail := 0
 			if sl.index < len(note.tail) {
@@ -1385,7 +1435,13 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 			}
 			name = clipRow(name, (pr-nx)/7-2, tail, sl.index < len(note.member) && note.member[sl.index])
 		}
-		if focused && sl.index == sel {
+		if (note.landDY != 0 || note.landWhite) && sl.index == note.landAt {
+			lc := c
+			if note.landWhite {
+				lc = r.Foreground
+			}
+			r.drawText(img, name, nx, y+note.landDY, lc)
+		} else if focused && sl.index == sel {
 			r.drawText(img, name, nx+note.dx, y+note.dy, c) // the motion moves the focused selection
 		} else {
 			r.drawText(img, name, nx, y, c)
@@ -1415,6 +1471,9 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		hline(img, px, pr, y+9, line)
 		y += rowH
+	}
+	if note.ghost != "" && note.ghostAt >= len(items) {
+		ghost(y)
 	}
 }
 
@@ -1568,6 +1627,13 @@ type listNote struct {
 	textName    string  // the game named in text: the part a clip shortens (clipAround)
 	lift        int     // px the status line moves up: the footer wrapped into the column
 	dx, dy      int     // px the focused selection sits off its row (motion)
+	ghost       string  // a deleted row still drawn (motion): at ghostAt, the selection's yellow on it
+	ghostAt     int
+	pinch       int  // px cut off the ghost's top and bottom; 10 draws the line
+	ghostFold   bool // the ghost's slot half high, empty
+	landAt      int  // the row dropping into place (motion); -1 none
+	landDY      int
+	landWhite   bool
 }
 
 // lifted is n with its status line lift px higher.
@@ -1579,6 +1645,31 @@ func (n listNote) lifted(lift int) listNote {
 // moved is n with its focused selection off its place as the motion says.
 func (n listNote) moved(mo motion) listNote {
 	n.dx, n.dy = mo.listDX, mo.listDY
+	return n
+}
+
+// outcome is n with the motion's outcome for the list side ("cart" | "nest"):
+// the deleted row's ghost and the copied row's landing. list is the list's
+// raw rows; unfolded rows (a set's members, after sel) shift what follows.
+func (n listNote) outcome(mo motion, side string, list []any, unfolded, sel int) listNote {
+	n.landAt = -1
+	if mo.ghost != "" && mo.ghostSide == side {
+		n.ghost, n.ghostAt, n.pinch, n.ghostFold = mo.ghost, mo.ghostAt, mo.pinch, mo.ghostFold
+		if n.ghostAt > sel {
+			n.ghostAt += unfolded
+		}
+	}
+	if mo.landGame != "" && mo.landSide == side {
+		for i, g := range list {
+			if fieldStr(g, "name") == mo.landGame {
+				n.landAt, n.landDY, n.landWhite = i, mo.landDY, mo.landWhite
+				if i > sel {
+					n.landAt += unfolded
+				}
+				break
+			}
+		}
+	}
 	return n
 }
 
