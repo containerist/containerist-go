@@ -2,6 +2,7 @@ package fb
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"os"
@@ -236,5 +237,44 @@ func TestFailBarSkipsProgress(t *testing.T) {
 	}
 	if countIn(b, color.RGBA{45, 45, 53, 255}, 244, 446, 800, 452) == 0 {
 		t.Fatal("no progress bar track drawn: the check is vacuous")
+	}
+}
+
+// scrolledGames is a classic game floor of n games, Game 00.bin up, the
+// cursor on row sel; skip leaves that row out (the list after a delete).
+func scrolledGames(n, sel, skip int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "CTN: screen-systems\nselected: \"psx\"\nname: \"games\"\nfocus: \"right\"\npanelIndex: %d\ngames:\n", sel)
+	for i := 0; i < n; i++ {
+		if i != skip {
+			fmt.Fprintf(&b, "  - name: \"Game %02d.bin\"\n", i)
+		}
+	}
+	return b.String() + "---\n"
+}
+
+// A ghost lays the window out as the frame before the delete did: the
+// deleted row still a slot, so on a scrolled list nothing above it moves,
+// the "+N more" counts stay, and the list below it stays too. Only the
+// count in the header (one game fewer) differs.
+func TestGhostKeepsTheScrolledWindow(t *testing.T) {
+	for _, at := range []int{3, 15, 28} { // near the top, the middle, near the bottom
+		before := renderCloneAt(t, scrolledGames(30, at, -1), 800, 480)
+		ghost := renderCloneAt(t, withMotion(scrolledGames(30, min(at, 28), at), fmt.Sprintf("ghostRow: \"Game %02d.bin\"\nghostSide: \"cart\"\nghostAt: %d\n", at, at)), 800, 480)
+		if d := diffBox(before, ghost); d.Max.Y > 40 {
+			t.Errorf("ghost at %d: the window moved under the header: %v", at, d)
+		}
+	}
+}
+
+// The tabs view shakes a failed copy's bar red, like the nest view.
+func TestFailBarInTabs(t *testing.T) {
+	a := renderCloneAt(t, nestCopyFailed(), 480, 320)
+	b := renderCloneAt(t, withMotion(nestCopyFailed(), "failBarOn: 1\nfailBar: 600\nfailBarDX: 3\n"), 480, 320)
+	if d := diffBox(a, b); d.Empty() || d.Min.Y < 320-60 {
+		t.Fatalf("no failed bar under the tab's line: %v", d)
+	}
+	if countIn(b, errorRed, 0, 320-38+5, 480, 320-38+8) <= countIn(a, errorRed, 0, 320-38+5, 480, 320-38+8) {
+		t.Fatal("the failed bar is not red")
 	}
 }

@@ -595,6 +595,7 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		note = note.outcome(mo, side, list, len(items)-n0, index)
 		pr := r.Width - 12
 		applyCopyStatus(b, &note, (pr-px)/7)
+		note.failed(mo)
 		offline, loading := readStringField(b.Fields, "nestOffline") != "", readStringField(b.Fields, "nestLoading") != ""
 		switch {
 		case nestSide && (offline || loading):
@@ -764,9 +765,7 @@ func (r *Renderer) drawNestScreen(img *image.RGBA, b containerist.Block, top int
 		target, cells = &cartNote, (c2r-c2x)/7
 	}
 	applyCopyStatus(b, target, cells)
-	if mo.failBarOn {
-		target.failBar, target.failFrac, target.failDX = true, float64(min(max(mo.failBar, 0), 1000))/1000, mo.failBarDX
-	}
+	target.failed(mo)
 
 	deleting := readStringField(b.Fields, "deleteGame") != ""
 	stashDelete := deleting && readStringField(b.Fields, "deleteSide") == "stash"
@@ -1405,19 +1404,28 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 	if win > 1 && win%2 == 0 {
 		win-- // odd window → a scrolled selection always sits dead-centre
 	}
-	if note.ghost != "" && win > 2 {
-		win -= 2 // room for the ghost's row, window kept odd
+	// A ghost is a slot of its own, the cursor on it: the window is laid
+	// out as the frame before the delete drew it, and only the fold moves.
+	n, wsel, ghostAt := len(items), sel, -1
+	if note.ghost != "" {
+		ghostAt = min(max(note.ghostAt, 0), len(items))
+		n, wsel = n+1, ghostAt
 	}
 	y := top
-	for _, sl := range windowList(len(items), sel, win) {
-		if sl.index >= 0 && note.ghost != "" && sl.index == note.ghostAt {
-			y = ghost(y)
-		}
-		if sl.index < 0 { // "+N more" indicator
-			r.drawTri(img, px+4, y-7, sl.moreDir, muted)
-			r.drawText(img, fmt.Sprintf("+%d more", sl.moreCnt), px+16, y, muted)
+	for _, ws := range windowList(n, wsel, win) {
+		if ws.index < 0 { // "+N more" indicator
+			r.drawTri(img, px+4, y-7, ws.moreDir, muted)
+			r.drawText(img, fmt.Sprintf("+%d more", ws.moreCnt), px+16, y, muted)
 			y += rowH
 			continue
+		}
+		if ws.index == ghostAt {
+			y = ghost(y)
+			continue
+		}
+		sl := ws // sl.index: the row in items, past the ghost's slot
+		if ghostAt >= 0 && ws.index > ghostAt {
+			sl.index--
 		}
 		away := sl.index < len(note.away) && note.away[sl.index]
 		c := r.Secondary // violet: selectable but not selected
@@ -1479,9 +1487,6 @@ func (r *Renderer) drawPanelList(img *image.RGBA, title string, items []string, 
 		}
 		hline(img, px, pr, y+9, line)
 		y += rowH
-	}
-	if note.ghost != "" && note.ghostAt >= len(items) {
-		ghost(y)
 	}
 }
 
@@ -1646,6 +1651,14 @@ type listNote struct {
 	failBar     bool    // a failed copy's bar under the line (motion)
 	failFrac    float64 // the failed bar's red part, 0..1
 	failDX      int     // px the failed bar sits sideways
+}
+
+// failed puts the motion's failed-copy bar (red at its last fill, shaking)
+// under n's line, the copy's target.
+func (n *listNote) failed(mo motion) {
+	if mo.failBarOn {
+		n.failBar, n.failFrac, n.failDX = true, float64(min(max(mo.failBar, 0), 1000))/1000, mo.failBarDX
+	}
 }
 
 // lifted is n with its status line lift px higher.
