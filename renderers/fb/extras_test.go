@@ -132,6 +132,14 @@ func TestExtrasPanelStates(t *testing.T) {
 	}
 }
 
+// "restarting: ram" says RAM mode: not the list, not the cartridge line.
+func TestExtrasRestartingRAM(t *testing.T) {
+	ram := pixHash(renderBG(t, extrasHead+"restarting: ram\n---\n", 800, 480))
+	if ram == pixHash(renderBG(t, extrasCases[0].ctn, 800, 480)) || ram == pixHash(renderBG(t, extrasCases[2].ctn, 800, 480)) {
+		t.Error("restarting: ram draws like the list or like the cartridge restart")
+	}
+}
+
 // The mode lines show on the SYSTEM landing only when the producer sends them.
 func TestModeLines(t *testing.T) {
 	plain := pixHash(renderBG(t, modeHead+"---\n", 800, 480))

@@ -92,8 +92,10 @@
 //	                         (the choice fields also carry the os:poweroff confirm,
 //	                         with a Reboot button where the backend can)
 //	extras[]        {name}   right panel when "os:extras" is selected: the
-//	                         Extras items (exit to shell, restart in cartridge mode)
-//	restarting      flag     os:extras: the restart in cartridge mode was confirmed
+//	                         Extras items (exit to shell, restart in cartridge mode
+//	                         or in RAM mode)
+//	restarting      flag     os:extras: a restart was confirmed; "ram": in RAM
+//	                         mode, any other value: in cartridge mode
 //	restartMsg      string   os:extras: a failed restart's error (red)
 //	                         (the choice fields also carry the os:extras RESTART confirm)
 //	mode            string   SYSTEM landing ("os"): the boot mode in the producer's
@@ -545,7 +547,11 @@ func (r *Renderer) drawScreenSystems(img *image.RGBA, b containerist.Block, top 
 		hintRow = r.drawClonePanel(img, b, px, panelTop, muted, line) || hintRow
 	case selected == "os:extras":
 		note := listNote{text: readStringField(b.Fields, "restartMsg"), err: readStringField(b.Fields, "restartMsg") != ""}
-		if readStringField(b.Fields, "restarting") != "" {
+		switch readStringField(b.Fields, "restarting") {
+		case "":
+		case "ram":
+			note = listNote{text: "Restarting in RAM mode..."}
+		default:
 			note = listNote{text: "Restarting in cartridge mode..."}
 		}
 		r.drawPanelList(img, orStr(readStringField(b.Fields, "panelTitle"), "EXTRAS"), strSlice(asSlice(f["extras"]), "name"), panelIndex, focusRight, px, r.Width-12, panelTop, muted, line, note.lifted(lift).moved(mo))
